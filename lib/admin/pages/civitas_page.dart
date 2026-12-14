@@ -64,15 +64,19 @@ class _CivitasPageState extends State<CivitasPage> {
       final prodi = <Prodi>[];
       if (master is Map && master['program_studi'] is List) {
         for (final r in (master['program_studi'] as List).whereType<Map>()) {
-          prodi.add(Prodi(
-            id: (r['id'] ?? '').toString(),
-            kode: (r['kode'] ?? '').toString(),
-            nama: (r['nama'] ?? '').toString(),
-            jenjang: (r['jenjang'] ?? '').toString(),
-          ));
+          prodi.add(
+            Prodi(
+              id: (r['id'] ?? '').toString(),
+              kode: (r['kode'] ?? '').toString(),
+              nama: (r['nama'] ?? '').toString(),
+              jenjang: (r['jenjang'] ?? '').toString(),
+            ),
+          );
         }
       }
-      final mhsPage = await client.getJson('/api/v1/civitas/mahasiswa?limit=200');
+      final mhsPage = await client.getJson(
+        '/api/v1/civitas/mahasiswa?limit=200',
+      );
       final dsnPage = await client.getJson('/api/v1/civitas/dosen?limit=200');
       List<T> items<T>(dynamic page, T Function(Map<String, dynamic>) f) {
         if (page is! Map || page['items'] is! List) return <T>[];
@@ -81,23 +85,32 @@ class _CivitasPageState extends State<CivitasPage> {
             .map((e) => f(e.cast<String, dynamic>()))
             .toList();
       }
-      final mhs = items(mhsPage, (r) => Mahasiswa(
-            npm: (r['npm'] ?? '').toString(),
-            nama: (r['nama_lengkap'] ?? r['nama'] ?? '').toString(),
-            prodiId: (r['id_program_studi'] ?? '').toString(),
-            angkatan: (r['tahun_masuk'] is num) ? (r['tahun_masuk'] as num).toInt() : 0,
-            status: (r['status'] ?? 'AKTIF').toString(),
-            sks: 0,
-            ipk: 0,
-            dosenWali: r['id_dosen_wali']?.toString(),
-          ));
-      final dsn = items(dsnPage, (r) => Dosen(
-            nidn: (r['nidn'] ?? '').toString(),
-            nama: (r['nama_lengkap'] ?? r['nama'] ?? '').toString(),
-            prodiId: (r['id_program_studi'] ?? '').toString(),
-            status: (r['status'] ?? 'AKTIF').toString(),
-            bebanSks: 0,
-          ));
+
+      final mhs = items(
+        mhsPage,
+        (r) => Mahasiswa(
+          npm: (r['npm'] ?? '').toString(),
+          nama: (r['nama_lengkap'] ?? r['nama'] ?? '').toString(),
+          prodiId: (r['id_program_studi'] ?? '').toString(),
+          angkatan: (r['tahun_masuk'] is num)
+              ? (r['tahun_masuk'] as num).toInt()
+              : 0,
+          status: (r['status'] ?? 'AKTIF').toString(),
+          sks: 0,
+          ipk: 0,
+          dosenWali: r['id_dosen_wali']?.toString(),
+        ),
+      );
+      final dsn = items(
+        dsnPage,
+        (r) => Dosen(
+          nidn: (r['nidn'] ?? '').toString(),
+          nama: (r['nama_lengkap'] ?? r['nama'] ?? '').toString(),
+          prodiId: (r['id_program_studi'] ?? '').toString(),
+          status: (r['status'] ?? 'AKTIF').toString(),
+          bebanSks: 0,
+        ),
+      );
       if (!mounted) return;
       setState(() {
         _prodi = prodi;
@@ -113,7 +126,6 @@ class _CivitasPageState extends State<CivitasPage> {
       });
     }
   }
-
 
   Future<void> _registerForm() async {
     final res = await showAdminForm<_RegisterResult>(
@@ -134,6 +146,7 @@ class _CivitasPageState extends State<CivitasPage> {
         'id_program_studi': res.prodiId,
         'tahun_masuk': res.tahun,
         'jenis_kelamin': res.jenisKelamin,
+        'password': res.password,
       });
       if (!mounted) return;
       _snack('Mahasiswa terdaftar.');
@@ -167,7 +180,9 @@ class _CivitasPageState extends State<CivitasPage> {
       return;
     }
     try {
-      await client.patchJson('/api/v1/civitas/mahasiswa/${m.npm}', {'status': to});
+      await client.patchJson('/api/v1/civitas/mahasiswa/${m.npm}', {
+        'status': to,
+      });
       if (!mounted) return;
       _snack('${m.npm} → $to.');
       await _load();
@@ -187,9 +202,15 @@ class _CivitasPageState extends State<CivitasPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
               const SizedBox(height: 8),
-              FilledButton.tonal(onPressed: _load, child: const Text('Muat ulang')),
+              FilledButton.tonal(
+                onPressed: _load,
+                child: const Text('Muat ulang'),
+              ),
             ],
           ),
         ),
@@ -216,161 +237,163 @@ class _CivitasPageState extends State<CivitasPage> {
         onRefresh: _load,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.symmetric(
-          horizontal: width >= 1024 ? 24 : 16,
-          vertical: 16,
-        ),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1280),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Reveal(
-                  child: SectionHeader(
-                    eyebrow: 'Admin / Civitas',
-                    title: 'Civitas Akademika',
-                    subtitle:
-                        '${_mhs.length} mhs • ${_dsn.length} dosen • NPM AA+FFF+PP+UUU',
-                    action: FilledButton.icon(
-                      onPressed: _registerForm,
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('Mahasiswa'),
+          padding: EdgeInsets.symmetric(
+            horizontal: width >= 1024 ? 24 : 16,
+            vertical: 16,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1280),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Reveal(
+                    child: SectionHeader(
+                      eyebrow: 'Admin / Civitas',
+                      title: 'Civitas Akademika',
+                      subtitle:
+                          '${_mhs.length} mhs • ${_dsn.length} dosen • NPM AA+FFF+PP+UUU',
+                      action: FilledButton.icon(
+                        onPressed: _registerForm,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Mahasiswa'),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                const TabBar(
-                  tabs: [
-                    Tab(text: 'Mahasiswa'),
-                    Tab(text: 'Dosen'),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  height: 620,
-                  child: TabBarView(
-                    children: [
-                      Column(
-                        children: [
-                          BezelCard(
-                            child: FilterBar(
-                              searchController: _search,
-                              searchHint: 'Cari NPM / nama…',
-                              onSearchChanged: (_) => setState(() {}),
-                              filters: [
-                                FilterOption(
-                                  label: 'Angkatan',
-                                  value: _angkatan,
-                                  options: const [
-                                    'SEMUA',
-                                    '2026',
-                                    '2025',
-                                    '2024',
-                                    '2023',
-                                    '2022',
-                                  ],
-                                  onSelected: (v) =>
-                                      setState(() => _angkatan = v),
-                                ),
-                                FilterOption(
-                                  label: 'Status',
-                                  value: _status,
-                                  options: const [
-                                    'SEMUA',
-                                    'AKTIF',
-                                    'CUTI',
-                                    'LULUS',
-                                    'DO',
-                                    'NON_AKTIF',
-                                  ],
-                                  onSelected: (v) =>
-                                      setState(() => _status = v),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Expanded(
-                            child: list.isEmpty
-                                ? const BezelCard(
-                                    child: EmptyState(
-                                      icon: Icons.school_outlined,
-                                      title: 'Tidak ada mahasiswa cocok',
-                                      subtitle: 'Ubah kata kunci/filter.',
-                                    ),
-                                  )
-                                : ListView.separated(
-                                    itemCount: list.length,
-                                    separatorBuilder: (_, _) =>
-                                        const SizedBox(height: 8),
-                                    itemBuilder: (_, i) {
-                                      final m = list[i];
-                                      return BezelCard(
-                                        child: AdminListRow(
-                                          title: Text(
-                                            '${m.npm} • ${m.nama}',
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .titleMedium
-                                                ?.copyWith(
-                                                  fontFeatures: const [
-                                                    FontFeature.tabularFigures(),
-                                                  ],
-                                                ),
-                                          ),
-                                          subtitle: Text(
-                                            '${_prodiNama(m.prodiId)} • ${m.angkatan} • ${m.sks} SKS • IPK ${m.ipk}',
-                                          ),
-                                          trailing: Wrap(
-                                            spacing: 4,
-                                            crossAxisAlignment:
-                                                WrapCrossAlignment.center,
-                                            children: [
-                                              _MhsBadge(status: m.status),
-                                              TextButton(
-                                                onPressed: () =>
-                                                    _mutateStatus(m),
-                                                child: const Text('Mutasi'),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                          ),
-                        ],
-                      ),
-                      ListView.separated(
-                        itemCount: _dsn.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (_, i) {
-                          final d = _dsn[i];
-                          final warn = AdminRules.bkd(d.bebanSks).asError;
-                          return BezelCard(
-                            child: AdminListRow(
-                              title: Text('${d.nidn} • ${d.nama}'),
-                              subtitle: Text(
-                                '${_prodiNama(d.prodiId)} • ${d.bebanSks} SKS${warn != null ? ' • $warn' : ' • BKD ideal'}',
-                              ),
-                              trailing: StatusBadge(
-                                label: warn == null ? d.status : 'BKD WARNING',
-                                tone: warn == null
-                                    ? BadgeTone.success
-                                    : BadgeTone.pending,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
+                  const SizedBox(height: 12),
+                  const TabBar(
+                    tabs: [
+                      Tab(text: 'Mahasiswa'),
+                      Tab(text: 'Dosen'),
                     ],
                   ),
-                ),
-                const SizedBox(height: 80),
-              ],
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    height: 620,
+                    child: TabBarView(
+                      children: [
+                        Column(
+                          children: [
+                            BezelCard(
+                              child: FilterBar(
+                                searchController: _search,
+                                searchHint: 'Cari NPM / nama…',
+                                onSearchChanged: (_) => setState(() {}),
+                                filters: [
+                                  FilterOption(
+                                    label: 'Angkatan',
+                                    value: _angkatan,
+                                    options: const [
+                                      'SEMUA',
+                                      '2026',
+                                      '2025',
+                                      '2024',
+                                      '2023',
+                                      '2022',
+                                    ],
+                                    onSelected: (v) =>
+                                        setState(() => _angkatan = v),
+                                  ),
+                                  FilterOption(
+                                    label: 'Status',
+                                    value: _status,
+                                    options: const [
+                                      'SEMUA',
+                                      'AKTIF',
+                                      'CUTI',
+                                      'LULUS',
+                                      'DO',
+                                      'NON_AKTIF',
+                                    ],
+                                    onSelected: (v) =>
+                                        setState(() => _status = v),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Expanded(
+                              child: list.isEmpty
+                                  ? const BezelCard(
+                                      child: EmptyState(
+                                        icon: Icons.school_outlined,
+                                        title: 'Tidak ada mahasiswa cocok',
+                                        subtitle: 'Ubah kata kunci/filter.',
+                                      ),
+                                    )
+                                  : ListView.separated(
+                                      itemCount: list.length,
+                                      separatorBuilder: (_, _) =>
+                                          const SizedBox(height: 8),
+                                      itemBuilder: (_, i) {
+                                        final m = list[i];
+                                        return BezelCard(
+                                          child: AdminListRow(
+                                            title: Text(
+                                              '${m.npm} • ${m.nama}',
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .titleMedium
+                                                  ?.copyWith(
+                                                    fontFeatures: const [
+                                                      FontFeature.tabularFigures(),
+                                                    ],
+                                                  ),
+                                            ),
+                                            subtitle: Text(
+                                              '${_prodiNama(m.prodiId)} • ${m.angkatan} • ${m.sks} SKS • IPK ${m.ipk}',
+                                            ),
+                                            trailing: Wrap(
+                                              spacing: 4,
+                                              crossAxisAlignment:
+                                                  WrapCrossAlignment.center,
+                                              children: [
+                                                _MhsBadge(status: m.status),
+                                                TextButton(
+                                                  onPressed: () =>
+                                                      _mutateStatus(m),
+                                                  child: const Text('Mutasi'),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                            ),
+                          ],
+                        ),
+                        ListView.separated(
+                          itemCount: _dsn.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (_, i) {
+                            final d = _dsn[i];
+                            final warn = AdminRules.bkd(d.bebanSks).asError;
+                            return BezelCard(
+                              child: AdminListRow(
+                                title: Text('${d.nidn} • ${d.nama}'),
+                                subtitle: Text(
+                                  '${_prodiNama(d.prodiId)} • ${d.bebanSks} SKS${warn != null ? ' • $warn' : ' • BKD ideal'}',
+                                ),
+                                trailing: StatusBadge(
+                                  label: warn == null
+                                      ? d.status
+                                      : 'BKD WARNING',
+                                  tone: warn == null
+                                      ? BadgeTone.success
+                                      : BadgeTone.pending,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 80),
+                ],
+              ),
             ),
-          ),
           ),
         ),
       ),
@@ -383,12 +406,14 @@ class _RegisterResult {
   final int tahun;
   final String nama;
   final String email;
+  final String password;
   final String jenisKelamin;
   const _RegisterResult({
     required this.prodiId,
     required this.tahun,
     required this.nama,
     required this.email,
+    required this.password,
     required this.jenisKelamin,
   });
 }
@@ -407,6 +432,7 @@ class _RegisterFormState extends State<_RegisterForm> {
   String _jk = 'L';
   final _nama = TextEditingController();
   final _email = TextEditingController();
+  final _password = TextEditingController();
 
   @override
   void initState() {
@@ -418,14 +444,17 @@ class _RegisterFormState extends State<_RegisterForm> {
   void dispose() {
     _nama.dispose();
     _email.dispose();
+    _password.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final ok = widget.prodi.isNotEmpty &&
+    final ok =
+        widget.prodi.isNotEmpty &&
         _nama.text.trim().isNotEmpty &&
-        _email.text.trim().contains('@');
+        _email.text.trim().contains('@') &&
+        _password.text.length >= 8;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -444,7 +473,12 @@ class _RegisterFormState extends State<_RegisterForm> {
           initialSelection: _tahun,
           label: const Text('Angkatan'),
           dropdownMenuEntries: [
-            for (final y in [DateTime.now().year, DateTime.now().year - 1, DateTime.now().year - 2, DateTime.now().year - 3])
+            for (final y in [
+              DateTime.now().year,
+              DateTime.now().year - 1,
+              DateTime.now().year - 2,
+              DateTime.now().year - 3,
+            ])
               DropdownMenuEntry(value: y, label: '$y'),
           ],
           onSelected: (v) => setState(() => _tahun = v ?? _tahun),
@@ -479,6 +513,19 @@ class _RegisterFormState extends State<_RegisterForm> {
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 8),
+        TextField(
+          controller: _password,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(
+            labelText: 'Password awal *',
+            helperText: 'Minimal 8 karakter. Bagikan ke mahasiswa.',
+            border: OutlineInputBorder(),
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 8),
         Text(
           'NPM, akun login, dan audit dibuat oleh backend.',
           style: Theme.of(context).textTheme.bodySmall,
@@ -501,6 +548,7 @@ class _RegisterFormState extends State<_RegisterForm> {
                         tahun: _tahun,
                         nama: _nama.text.trim(),
                         email: _email.text.trim().toLowerCase(),
+                        password: _password.text,
                         jenisKelamin: _jk,
                       ),
                     )

@@ -268,7 +268,7 @@ class _MasterPageState extends State<MasterPage> {
     try {
       await client.postJson('/api/v1/master/prodi', {
         if (edit != null) 'id': edit.id,
-        'kode': locked ? edit!.kode : kode.text.trim(),
+        'kode': locked ? edit.kode : kode.text.trim(),
         'nama': nama.text.trim(),
         'jenjang': jenjang,
       });

@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:siakad_kampus/admin/admin_shell.dart';
 import 'package:siakad_kampus/app/theme/siakad_theme.dart';
 
+import 'support/fake_api.dart';
+
 Future<void> _mobile(WidgetTester tester) async {
   tester.view.physicalSize = const Size(390, 1400);
   tester.view.devicePixelRatio = 1.0;
@@ -11,7 +13,10 @@ Future<void> _mobile(WidgetTester tester) async {
   tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
   addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
   await tester.pumpWidget(
-    MaterialApp(theme: SiakadTheme.light, home: const AdminShell()),
+    MaterialApp(
+      theme: SiakadTheme.light,
+      home: AdminShell(apiClient: fakeApiClient()),
+    ),
   );
   await tester.pump(const Duration(milliseconds: 800));
   await tester.pumpAndSettle();

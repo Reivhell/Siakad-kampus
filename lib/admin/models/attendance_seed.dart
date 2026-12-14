@@ -55,4 +55,34 @@ List<SkriningMhs> seedSkrining() => [
     total: 6,
     hadir: 3,
   ),
+  // Mahasiswa yang sama dengan seed KRS — agar layar Mahasiswa dan
+  // monitoring Presensi Admin menampilkan angka yang identik.
+  SkriningMhs(
+    npm: '2410010015',
+    nama: 'Reza Pratama',
+    kelasId: 'kl-ti301b',
+    total: 6,
+    hadir: 5,
+  ),
+  SkriningMhs(
+    npm: '2410010022',
+    nama: 'Dinda Safitri',
+    kelasId: 'kl-ti202a',
+    total: 10,
+    hadir: 7,
+  ),
+  SkriningMhs(
+    npm: '2410010034',
+    nama: 'Kevin Sanjaya',
+    kelasId: 'kl-ti101a',
+    total: 11,
+    hadir: 8,
+  ),
+  SkriningMhs(
+    npm: '2410010050',
+    nama: 'Nurul Hidayah',
+    kelasId: 'kl-ti101a',
+    total: 11,
+    hadir: 10,
+  ),
 ];

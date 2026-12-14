@@ -10,7 +10,8 @@ class PostgresBackend
         MasterRepository,
         CivitasRepository,
         DashboardRepository,
-        AuditRepository {
+        AuditRepository,
+        LetterRepository {
   PostgresBackend(String url, {int maxConnections = 10}) {
     final uri = Uri.parse(url);
     // Password di URL biasanya percent-encoded (mis. %40 untuk @).
@@ -28,7 +29,9 @@ class PostgresBackend
           port: uri.hasPort ? uri.port : 5432,
           database: uri.pathSegments.first,
           username: userInfo.first,
-          password: userInfo.length > 1 && userInfo[1].isNotEmpty ? userInfo[1] : null,
+          password: userInfo.length > 1 && userInfo[1].isNotEmpty
+              ? userInfo[1]
+              : null,
         ),
       ],
       settings: PoolSettings(maxConnectionCount: maxConnections, sslMode: ssl),
@@ -52,13 +55,19 @@ class PostgresBackend
         JOIN public."user" u ON u.id = au.id
         LEFT JOIN public.user_role ur ON ur.id_user = u.id
         LEFT JOIN public.role r ON r.id = ur.id_role
-        WHERE (
-            lower(u.email) = @identifier
-            OR EXISTS (SELECT 1 FROM public.mahasiswa m WHERE m.id_user = u.id AND m.npm = @identifier)
-            OR EXISTS (SELECT 1 FROM public.dosen d WHERE d.id_user = u.id AND d.nidn = @identifier)
-          )
-          AND au.encrypted_password = crypt(@password, au.encrypted_password)
+        WHERE au.encrypted_password = crypt(@password, au.encrypted_password)
         GROUP BY u.id, u.email, u.nama_lengkap, u.telepon, u.url_avatar, u.aktif
+        HAVING
+          -- Email hanya untuk ADMIN.
+          (lower(u.email) = @identifier
+              AND COALESCE(bool_or(r.nama = 'ADMIN'), false))
+          -- Angka dicocokkan ke NPM mahasiswa atau NIDN dosen, bukan ditebak.
+          OR (EXISTS (SELECT 1 FROM public.mahasiswa m
+                      WHERE m.id_user = u.id AND m.npm = @identifier)
+              AND COALESCE(bool_or(r.nama = 'MAHASISWA'), false))
+          OR (EXISTS (SELECT 1 FROM public.dosen d
+                      WHERE d.id_user = u.id AND d.nidn = @identifier)
+              AND COALESCE(bool_or(r.nama = 'DOSEN'), false))
       '''),
       parameters: {'identifier': identifier, 'password': password},
     );
@@ -69,14 +78,20 @@ class PostgresBackend
   @override
   Future<AppUser?> findById(String id) async {
     final result = await _pool.execute(
-      Sql.named(_userSelect + ' WHERE u.id = @id GROUP BY u.id, u.email, u.nama_lengkap, u.telepon, u.url_avatar, u.aktif'),
+      Sql.named(
+        _userSelect + ' WHERE u.id = @id GROUP BY u.id, u.email, u.nama_lengkap, u.telepon, u.url_avatar, u.aktif',
+      ),
       parameters: {'id': id},
     );
     return result.isEmpty ? null : _toUser(result.first);
   }
 
   @override
-  Future<void> recordLogin(String userId, {String? ip, String? userAgent}) async {
+  Future<void> recordLogin(
+    String userId, {
+    String? ip,
+    String? userAgent,
+  }) async {
     await _pool.execute(
       Sql.named('''
         INSERT INTO public.log_aktivitas (id_user, aksi, entitas, alamat_ip, user_agent, metadata)
@@ -89,7 +104,11 @@ class PostgresBackend
   // ---------------------------------------------------------------- users
 
   @override
-  Future<Page<AppUser>> list(AppUser actor, PageRequest request, {String? role}) {
+  Future<Page<AppUser>> list(
+    AppUser actor,
+    PageRequest request, {
+    String? role,
+  }) {
     return _asUser(actor, (tx) async {
       final params = {
         'q': request.query,
@@ -151,7 +170,7 @@ class PostgresBackend
           '''),
           parameters: {
             'email': email,
-            'password': password ?? 'SIAKAD#2026',
+            'password': password!,
             'nama': namaLengkap,
           },
         );
@@ -161,7 +180,12 @@ class PostgresBackend
             INSERT INTO public."user" (id, email, nama_lengkap, telepon, aktif)
             VALUES (@id, @email, @nama, @telepon, true)
           '''),
-          parameters: {'id': id, 'email': email, 'nama': namaLengkap, 'telepon': telepon},
+          parameters: {
+            'id': id,
+            'email': email,
+            'nama': namaLengkap,
+            'telepon': telepon,
+          },
         );
         await _replaceRoles(tx, id, roles);
         await _audit(tx, actor.id, 'USER_CREATE', 'user', id, {'email': email});
@@ -209,7 +233,8 @@ class PostgresBackend
         });
       });
       final user = await findById(id);
-      if (user == null) throw const NotFoundException('Pengguna tidak ditemukan.');
+      if (user == null)
+        throw const NotFoundException('Pengguna tidak ditemukan.');
       return user;
     } on ServerException catch (e) {
       throw _mapError(e);
@@ -219,9 +244,31 @@ class PostgresBackend
   @override
   Future<List<String>> roles(AppUser actor) {
     return _asUser(actor, (tx) async {
-      final rows = await tx.execute('SELECT nama FROM public.role ORDER BY nama');
+      final rows = await tx.execute(
+        'SELECT nama FROM public.role ORDER BY nama',
+      );
       return rows.map((r) => r[0]! as String).toList();
     });
+  }
+
+  @override
+  Future<void> resetPassword(AppUser actor, String id, String password) async {
+    try {
+      await _asUser(actor, (tx) async {
+        await tx.execute(
+          Sql.named('''
+            UPDATE auth.users
+            SET encrypted_password = crypt(@password, gen_salt('bf')),
+                updated_at = now()
+            WHERE id = @id
+          '''),
+          parameters: {'id': id, 'password': password},
+        );
+        await _audit(tx, actor.id, 'USER_RESET_PASSWORD', 'user', id, const {});
+      });
+    } on ServerException catch (e) {
+      throw _mapError(e);
+    }
   }
 
   // -------------------------------------------------------------- master
@@ -233,12 +280,14 @@ class PostgresBackend
         'SELECT id, nama, kode, jenjang FROM public.program_studi ORDER BY nama',
       );
       return rows
-          .map((r) => ProgramStudi(
-                id: r[0]! as String,
-                nama: r[1]! as String,
-                kode: r[2]! as String,
-                jenjang: r[3]! as String,
-              ))
+          .map(
+            (r) => ProgramStudi(
+              id: r[0]! as String,
+              nama: r[1]! as String,
+              kode: r[2]! as String,
+              jenjang: r[3]! as String,
+            ),
+          )
           .toList();
     });
   }
@@ -251,15 +300,17 @@ class PostgresBackend
         FROM public.periode_akademik ORDER BY aktif DESC, tanggal_mulai DESC
       ''');
       return rows
-          .map((r) => PeriodeAkademik(
-                id: r[0]! as String,
-                nama: r[1]! as String,
-                tahunAkademik: r[2]! as String,
-                semester: r[3]! as String,
-                tanggalMulai: r[4]! as DateTime,
-                tanggalSelesai: r[5]! as DateTime,
-                aktif: r[6]! as bool,
-              ))
+          .map(
+            (r) => PeriodeAkademik(
+              id: r[0]! as String,
+              nama: r[1]! as String,
+              tahunAkademik: r[2]! as String,
+              semester: r[3]! as String,
+              tanggalMulai: r[4]! as DateTime,
+              tanggalSelesai: r[5]! as DateTime,
+              aktif: r[6]! as bool,
+            ),
+          )
           .toList();
     });
   }
@@ -271,13 +322,15 @@ class PostgresBackend
         'SELECT id, kode, nama, kapasitas, gedung FROM public.ruangan ORDER BY kode',
       );
       return rows
-          .map((r) => Ruangan(
-                id: r[0]! as String,
-                kode: r[1]! as String,
-                nama: r[2]! as String,
-                kapasitas: _int(r[3]),
-                gedung: r[4] as String?,
-              ))
+          .map(
+            (r) => Ruangan(
+              id: r[0]! as String,
+              kode: r[1]! as String,
+              nama: r[2]! as String,
+              kapasitas: _int(r[3]),
+              gedung: r[4] as String?,
+            ),
+          )
           .toList();
     });
   }
@@ -290,17 +343,19 @@ class PostgresBackend
         FROM public.mata_kuliah ORDER BY kode
       ''');
       return rows
-          .map((r) => MataKuliah(
-                id: r[0]! as String,
-                kode: r[1]! as String,
-                nama: r[2]! as String,
-                sks: _int(r[3]),
-                semester: _int(r[4]),
-                jenis: r[5]! as String,
-                sksTeori: _int(r[6]),
-                sksPraktikum: _int(r[7]),
-                deskripsi: r[8] as String?,
-              ))
+          .map(
+            (r) => MataKuliah(
+              id: r[0]! as String,
+              kode: r[1]! as String,
+              nama: r[2]! as String,
+              sks: _int(r[3]),
+              semester: _int(r[4]),
+              jenis: r[5]! as String,
+              sksTeori: _int(r[6]),
+              sksPraktikum: _int(r[7]),
+              deskripsi: r[8] as String?,
+            ),
+          )
           .toList();
     });
   }
@@ -313,45 +368,100 @@ class PostgresBackend
         FROM public.kurikulum ORDER BY tahun DESC, nama
       ''');
       return rows
-          .map((r) => Kurikulum(
-                id: r[0]! as String,
-                idProgramStudi: r[1]! as String,
-                nama: r[2]! as String,
-                tahun: _int(r[3]),
-                aktif: r[4]! as bool,
-                totalSksLulus: _int(r[5]),
-              ))
+          .map(
+            (r) => Kurikulum(
+              id: r[0]! as String,
+              idProgramStudi: r[1]! as String,
+              nama: r[2]! as String,
+              tahun: _int(r[3]),
+              aktif: r[4]! as bool,
+              totalSksLulus: _int(r[5]),
+            ),
+          )
           .toList();
     });
   }
 
   @override
-  Future<ProgramStudi> saveProgramStudi(AppUser actor, {String? id, required String kode, required String nama, required String jenjang}) {
+  Future<ProgramStudi> saveProgramStudi(
+    AppUser actor, {
+    String? id,
+    required String kode,
+    required String nama,
+    required String jenjang,
+  }) {
     return _asUser(actor, (tx) async {
-      final rows = await tx.execute(Sql.named(id == null
-          ? "INSERT INTO public.program_studi (kode, nama, jenjang) VALUES (@kode, @nama, @jenjang) RETURNING id, nama, kode, jenjang"
-          : "UPDATE public.program_studi SET kode=@kode, nama=@nama, jenjang=@jenjang WHERE id=@id::uuid RETURNING id, nama, kode, jenjang"),
-          parameters: {'id': id, 'kode': kode, 'nama': nama, 'jenjang': jenjang});
-      await tx.execute(Sql.named("INSERT INTO public.log_aktivitas (id_user, aksi, entitas, id_entitas, metadata) VALUES (@u, @a, 'program_studi', @e, '{}'::jsonb)"),
-          parameters: {'u': actor.id, 'a': id == null ? 'PRODI_CREATE' : 'PRODI_UPDATE', 'e': rows.first[0]});
+      final rows = await tx.execute(
+        Sql.named(
+          id == null
+              ? "INSERT INTO public.program_studi (kode, nama, jenjang) VALUES (@kode, @nama, @jenjang) RETURNING id, nama, kode, jenjang"
+              : "UPDATE public.program_studi SET kode=@kode, nama=@nama, jenjang=@jenjang WHERE id=@id::uuid RETURNING id, nama, kode, jenjang",
+        ),
+        parameters: {'id': id, 'kode': kode, 'nama': nama, 'jenjang': jenjang},
+      );
+      await tx.execute(
+        Sql.named(
+          "INSERT INTO public.log_aktivitas (id_user, aksi, entitas, id_entitas, metadata) VALUES (@u, @a, 'program_studi', @e, '{}'::jsonb)",
+        ),
+        parameters: {
+          'u': actor.id,
+          'a': id == null ? 'PRODI_CREATE' : 'PRODI_UPDATE',
+          'e': rows.first[0],
+        },
+      );
       final r = rows.first;
-      return ProgramStudi(id: r[0]! as String, nama: r[1]! as String, kode: r[2]! as String, jenjang: r[3]! as String);
+      return ProgramStudi(
+        id: r[0]! as String,
+        nama: r[1]! as String,
+        kode: r[2]! as String,
+        jenjang: r[3]! as String,
+      );
     });
   }
 
   @override
-  Future<PeriodeAkademik> savePeriode(AppUser actor, {String? id, required String nama, required String tahunAkademik, required String semester, required DateTime tanggalMulai, required DateTime tanggalSelesai, bool aktif = false}) {
+  Future<PeriodeAkademik> savePeriode(
+    AppUser actor, {
+    String? id,
+    required String nama,
+    required String tahunAkademik,
+    required String semester,
+    required DateTime tanggalMulai,
+    required DateTime tanggalSelesai,
+    bool aktif = false,
+  }) {
     return _asUser(actor, (tx) async {
-      if (aktif) await tx.execute('UPDATE public.periode_akademik SET aktif = false WHERE aktif = true');
-      final p = {'id': id, 'nama': nama, 'ta': tahunAkademik, 'sem': semester,
+      if (aktif)
+        await tx.execute(
+          'UPDATE public.periode_akademik SET aktif = false WHERE aktif = true',
+        );
+      final p = {
+        'id': id,
+        'nama': nama,
+        'ta': tahunAkademik,
+        'sem': semester,
         'mulai': tanggalMulai.toIso8601String().split('T').first,
-        'selesai': tanggalSelesai.toIso8601String().split('T').first, 'aktif': aktif};
-      final rows = await tx.execute(Sql.named(id == null
-          ? "INSERT INTO public.periode_akademik (nama,tahun_akademik,semester,tanggal_mulai,tanggal_selesai,aktif) VALUES (@nama,@ta,@sem,@mulai::date,@selesai::date,@aktif) RETURNING id,nama,tahun_akademik,semester,tanggal_mulai,tanggal_selesai,aktif"
-          : "UPDATE public.periode_akademik SET nama=@nama,tahun_akademik=@ta,semester=@sem,tanggal_mulai=@mulai::date,tanggal_selesai=@selesai::date,aktif=@aktif WHERE id=@id::uuid RETURNING id,nama,tahun_akademik,semester,tanggal_mulai,tanggal_selesai,aktif"),
-          parameters: p);
-      await tx.execute(Sql.named("INSERT INTO public.log_aktivitas (id_user, aksi, entitas, id_entitas, metadata) VALUES (@u, @a, 'periode_akademik', @e, '{}'::jsonb)"),
-          parameters: {'u': actor.id, 'a': id == null ? 'PERIODE_CREATE' : 'PERIODE_UPDATE', 'e': rows.first[0]});
+        'selesai': tanggalSelesai.toIso8601String().split('T').first,
+        'aktif': aktif,
+      };
+      final rows = await tx.execute(
+        Sql.named(
+          id == null
+              ? "INSERT INTO public.periode_akademik (nama,tahun_akademik,semester,tanggal_mulai,tanggal_selesai,aktif) VALUES (@nama,@ta,@sem,@mulai::date,@selesai::date,@aktif) RETURNING id,nama,tahun_akademik,semester,tanggal_mulai,tanggal_selesai,aktif"
+              : "UPDATE public.periode_akademik SET nama=@nama,tahun_akademik=@ta,semester=@sem,tanggal_mulai=@mulai::date,tanggal_selesai=@selesai::date,aktif=@aktif WHERE id=@id::uuid RETURNING id,nama,tahun_akademik,semester,tanggal_mulai,tanggal_selesai,aktif",
+        ),
+        parameters: p,
+      );
+      await tx.execute(
+        Sql.named(
+          "INSERT INTO public.log_aktivitas (id_user, aksi, entitas, id_entitas, metadata) VALUES (@u, @a, 'periode_akademik', @e, '{}'::jsonb)",
+        ),
+        parameters: {
+          'u': actor.id,
+          'a': id == null ? 'PERIODE_CREATE' : 'PERIODE_UPDATE',
+          'e': rows.first[0],
+        },
+      );
       return _toPeriode(rows.first);
     });
   }
@@ -359,37 +469,91 @@ class PostgresBackend
   @override
   Future<PeriodeAkademik> activatePeriode(AppUser actor, String id) {
     return _asUser(actor, (tx) async {
-      await tx.execute('UPDATE public.periode_akademik SET aktif = false WHERE aktif = true');
-      final rows = await tx.execute(Sql.named("UPDATE public.periode_akademik SET aktif = true WHERE id=@id::uuid RETURNING id,nama,tahun_akademik,semester,tanggal_mulai,tanggal_selesai,aktif"), parameters: {'id': id});
-      if (rows.isEmpty) throw const NotFoundException('Periode tidak ditemukan.');
-      await tx.execute(Sql.named("INSERT INTO public.log_aktivitas (id_user, aksi, entitas, id_entitas, metadata) VALUES (@u, 'PERIODE_ACTIVATE', 'periode_akademik', @e, '{}'::jsonb)"), parameters: {'u': actor.id, 'e': id});
+      await tx.execute(
+        'UPDATE public.periode_akademik SET aktif = false WHERE aktif = true',
+      );
+      final rows = await tx.execute(
+        Sql.named(
+          "UPDATE public.periode_akademik SET aktif = true WHERE id=@id::uuid RETURNING id,nama,tahun_akademik,semester,tanggal_mulai,tanggal_selesai,aktif",
+        ),
+        parameters: {'id': id},
+      );
+      if (rows.isEmpty)
+        throw const NotFoundException('Periode tidak ditemukan.');
+      await tx.execute(
+        Sql.named(
+          "INSERT INTO public.log_aktivitas (id_user, aksi, entitas, id_entitas, metadata) VALUES (@u, 'PERIODE_ACTIVATE', 'periode_akademik', @e, '{}'::jsonb)",
+        ),
+        parameters: {'u': actor.id, 'e': id},
+      );
       return _toPeriode(rows.first);
     });
   }
 
   @override
-  Future<Ruangan> saveRuangan(AppUser actor, {String? id, required String kode, required String nama, required int kapasitas, String? gedung, bool aktif = true}) {
+  Future<Ruangan> saveRuangan(
+    AppUser actor, {
+    String? id,
+    required String kode,
+    required String nama,
+    required int kapasitas,
+    String? gedung,
+    bool aktif = true,
+  }) {
     return _asUser(actor, (tx) async {
-      final rows = await tx.execute(Sql.named(id == null
-          ? "INSERT INTO public.ruangan (kode,nama,kapasitas,gedung) VALUES (@kode,@nama,@kap,@gedung) RETURNING id,kode,nama,kapasitas,gedung"
-          : "UPDATE public.ruangan SET kode=@kode,nama=@nama,kapasitas=@kap,gedung=@gedung WHERE id=@id::uuid RETURNING id,kode,nama,kapasitas,gedung"),
-          parameters: {'id': id, 'kode': kode, 'nama': nama, 'kap': kapasitas, 'gedung': gedung});
-      await tx.execute(Sql.named("INSERT INTO public.log_aktivitas (id_user, aksi, entitas, id_entitas, metadata) VALUES (@u, @a, 'ruangan', @e, '{}'::jsonb)"),
-          parameters: {'u': actor.id, 'a': id == null ? 'RUANGAN_CREATE' : 'RUANGAN_UPDATE', 'e': rows.first[0]});
+      final rows = await tx.execute(
+        Sql.named(
+          id == null
+              ? "INSERT INTO public.ruangan (kode,nama,kapasitas,gedung) VALUES (@kode,@nama,@kap,@gedung) RETURNING id,kode,nama,kapasitas,gedung"
+              : "UPDATE public.ruangan SET kode=@kode,nama=@nama,kapasitas=@kap,gedung=@gedung WHERE id=@id::uuid RETURNING id,kode,nama,kapasitas,gedung",
+        ),
+        parameters: {
+          'id': id,
+          'kode': kode,
+          'nama': nama,
+          'kap': kapasitas,
+          'gedung': gedung,
+        },
+      );
+      await tx.execute(
+        Sql.named(
+          "INSERT INTO public.log_aktivitas (id_user, aksi, entitas, id_entitas, metadata) VALUES (@u, @a, 'ruangan', @e, '{}'::jsonb)",
+        ),
+        parameters: {
+          'u': actor.id,
+          'a': id == null ? 'RUANGAN_CREATE' : 'RUANGAN_UPDATE',
+          'e': rows.first[0],
+        },
+      );
       final r = rows.first;
-      return Ruangan(id: r[0]! as String, kode: r[1]! as String, nama: r[2]! as String, kapasitas: _int(r[3]), gedung: r[4] as String?);
+      return Ruangan(
+        id: r[0]! as String,
+        kode: r[1]! as String,
+        nama: r[2]! as String,
+        kapasitas: _int(r[3]),
+        gedung: r[4] as String?,
+      );
     });
   }
 
   PeriodeAkademik _toPeriode(ResultRow r) => PeriodeAkademik(
-    id: r[0]! as String, nama: r[1]! as String, tahunAkademik: r[2]! as String,
-    semester: r[3]! as String, tanggalMulai: (r[4] as DateTime), tanggalSelesai: (r[5] as DateTime), aktif: r[6]! as bool,
+    id: r[0]! as String,
+    nama: r[1]! as String,
+    tahunAkademik: r[2]! as String,
+    semester: r[3]! as String,
+    tanggalMulai: (r[4] as DateTime),
+    tanggalSelesai: (r[5] as DateTime),
+    aktif: r[6]! as bool,
   );
 
   // ------------------------------------------------------------- civitas
 
   @override
-  Future<Page<Mahasiswa>> listMahasiswa(AppUser actor, PageRequest request, {String? status}) {
+  Future<Page<Mahasiswa>> listMahasiswa(
+    AppUser actor,
+    PageRequest request, {
+    String? status,
+  }) {
     return _asUser(actor, (tx) async {
       final params = {
         'q': request.query,
@@ -425,7 +589,11 @@ class PostgresBackend
   }
 
   @override
-  Future<Page<Dosen>> listDosen(AppUser actor, PageRequest request, {String? status}) {
+  Future<Page<Dosen>> listDosen(
+    AppUser actor,
+    PageRequest request, {
+    String? status,
+  }) {
     return _asUser(actor, (tx) async {
       final params = {
         'q': request.query,
@@ -471,23 +639,24 @@ class PostgresBackend
   }
 
   @override
-  Future<Mahasiswa> createMahasiswa(AppUser actor, CreateMahasiswaInput input) async {
+  Future<Mahasiswa> createMahasiswa(
+    AppUser actor,
+    CreateMahasiswaInput input,
+  ) async {
     try {
       return await _pool.runTx((tx) async {
         final npm = input.npm ?? await _generateNpm(tx, input);
-        final password = input.password ??
-            (input.tanggalLahir == null
-                ? 'SIAKAD#2026'
-                : '$npm#${input.tanggalLahir!.day.toString().padLeft(2, '0')}'
-                    '${input.tanggalLahir!.month.toString().padLeft(2, '0')}'
-                    '${input.tanggalLahir!.year.toString().substring(2)}');
+        final password = input.password!;
 
         final auth = await tx.execute(
           Sql.named('''
             INSERT INTO auth.users (email, encrypted_password, email_confirmed_at)
             VALUES (@email, crypt(@password, gen_salt('bf')), now()) RETURNING id
           '''),
-          parameters: {'email': input.email.toLowerCase(), 'password': password},
+          parameters: {
+            'email': input.email.toLowerCase(),
+            'password': password,
+          },
         );
         final id = auth.first[0]! as String;
 
@@ -525,7 +694,9 @@ class PostgresBackend
             'ibu': input.namaIbuKandung,
           },
         );
-        await _audit(tx, actor.id, 'MAHASISWA_CREATE', 'mahasiswa', npm, {'email': input.email});
+        await _audit(tx, actor.id, 'MAHASISWA_CREATE', 'mahasiswa', npm, {
+          'email': input.email,
+        });
         return (await _findMahasiswa(tx, npm))!;
       });
     } on ServerException catch (e) {
@@ -537,13 +708,16 @@ class PostgresBackend
   Future<Dosen> createDosen(AppUser actor, CreateDosenInput input) async {
     try {
       return await _pool.runTx((tx) async {
-        final password = input.password ?? 'SIAKAD#2026';
+        final password = input.password!;
         final auth = await tx.execute(
           Sql.named('''
             INSERT INTO auth.users (email, encrypted_password, email_confirmed_at)
             VALUES (@email, crypt(@password, gen_salt('bf')), now()) RETURNING id
           '''),
-          parameters: {'email': input.email.toLowerCase(), 'password': password},
+          parameters: {
+            'email': input.email.toLowerCase(),
+            'password': password,
+          },
         );
         final id = auth.first[0]! as String;
 
@@ -577,7 +751,9 @@ class PostgresBackend
             'lahir': input.tanggalLahir,
           },
         );
-        await _audit(tx, actor.id, 'DOSEN_CREATE', 'dosen', input.nidn, {'email': input.email});
+        await _audit(tx, actor.id, 'DOSEN_CREATE', 'dosen', input.nidn, {
+          'email': input.email,
+        });
         return (await _findDosen(tx, input.nidn))!;
       });
     } on ServerException catch (e) {
@@ -604,7 +780,12 @@ class PostgresBackend
                 id_dosen_wali = COALESCE(@wali, id_dosen_wali)
             WHERE npm = @npm
           '''),
-          parameters: {'npm': npm, 'nama': namaLengkap, 'status': status, 'wali': idDosenWali},
+          parameters: {
+            'npm': npm,
+            'nama': namaLengkap,
+            'status': status,
+            'wali': idDosenWali,
+          },
         );
         if (telepon != null) {
           await tx.execute(
@@ -619,7 +800,8 @@ class PostgresBackend
           if (status != null) 'status': status,
         });
         final mhs = await _findMahasiswa(tx, npm);
-        if (mhs == null) throw const NotFoundException('Mahasiswa tidak ditemukan.');
+        if (mhs == null)
+          throw const NotFoundException('Mahasiswa tidak ditemukan.');
         return mhs;
       });
     } on ServerException catch (e) {
@@ -659,7 +841,8 @@ class PostgresBackend
           if (status != null) 'status': status,
         });
         final dosen = await _findDosen(tx, nidn);
-        if (dosen == null) throw const NotFoundException('Dosen tidak ditemukan.');
+        if (dosen == null)
+          throw const NotFoundException('Dosen tidak ditemukan.');
         return dosen;
       });
     } on ServerException catch (e) {
@@ -689,7 +872,9 @@ class PostgresBackend
   @override
   Future<Page<AuditLog>> listLogs(AppUser actor, PageRequest request) {
     return _asUser(actor, (tx) async {
-      final count = await tx.execute('SELECT count(*) FROM public.log_aktivitas');
+      final count = await tx.execute(
+        'SELECT count(*) FROM public.log_aktivitas',
+      );
       final rows = await tx.execute(
         Sql.named('''
           SELECT id, id_user, aksi, entitas, id_entitas, metadata, alamat_ip, dibuat_pada
@@ -700,16 +885,18 @@ class PostgresBackend
       );
       return Page(
         items: rows
-            .map((r) => AuditLog(
-                  id: r[0]! as String,
-                  idUser: r[1] as String?,
-                  aksi: r[2]! as String,
-                  entitas: r[3]! as String,
-                  idEntitas: r[4] as String?,
-                  metadata: (r[5] as Map?)?.cast<String, Object?>(),
-                  alamatIp: r[6] as String?,
-                  dibuatPada: r[7]! as DateTime,
-                ))
+            .map(
+              (r) => AuditLog(
+                id: r[0]! as String,
+                idUser: r[1] as String?,
+                aksi: r[2]! as String,
+                entitas: r[3]! as String,
+                idEntitas: r[4] as String?,
+                metadata: (r[5] as Map?)?.cast<String, Object?>(),
+                alamatIp: r[6] as String?,
+                dibuatPada: r[7]! as DateTime,
+              ),
+            )
             .toList(),
         total: _int(count.first[0]),
         page: request.page,
@@ -718,6 +905,7 @@ class PostgresBackend
     });
   }
 
+  @override
   Future<Map<String, Object?>?> verifyLetter(String token) async {
     final result = await _pool.execute(
       Sql.named('SELECT * FROM public.fn_verify_letter(@token::uuid)'),
@@ -744,7 +932,8 @@ class PostgresBackend
       Sql.named('SELECT kode FROM public.program_studi WHERE id = @id'),
       parameters: {'id': input.idProgramStudi},
     );
-    if (prodi.isEmpty) throw const ValidationException('Program studi tidak ditemukan.');
+    if (prodi.isEmpty)
+      throw const ValidationException('Program studi tidak ditemukan.');
     final kode = prodi.first[0]! as String;
     final pp = RegExp(r'^[0-9]{2}$').hasMatch(kode)
         ? kode
@@ -754,7 +943,8 @@ class PostgresBackend
             _ => '99',
           };
     final yy = (input.tahunMasuk % 100).toString().padLeft(2, '0');
-    final prefix = '$yy'
+    final prefix =
+        '$yy'
         '001'
         '$pp';
     final rows = await tx.execute(
@@ -788,7 +978,11 @@ class PostgresBackend
     return rows.isEmpty ? null : _toDosen(rows.first);
   }
 
-  Future<void> _replaceRoles(TxSession tx, String userId, List<String> roles) async {
+  Future<void> _replaceRoles(
+    TxSession tx,
+    String userId,
+    List<String> roles,
+  ) async {
     await tx.execute(
       Sql.named('DELETE FROM public.user_role WHERE id_user = @id'),
       parameters: {'id': userId},
@@ -827,39 +1021,39 @@ class PostgresBackend
   }
 
   AppUser _toUser(ResultRow row) => AppUser(
-        id: row[0]! as String,
-        email: row[1]! as String,
-        namaLengkap: row[2]! as String,
-        telepon: row[3] as String?,
-        urlAvatar: row[4] as String?,
-        aktif: row[5]! as bool,
-        roles: (row[6] as List?)?.cast<String>() ?? const [],
-      );
+    id: row[0]! as String,
+    email: row[1]! as String,
+    namaLengkap: row[2]! as String,
+    telepon: row[3] as String?,
+    urlAvatar: row[4] as String?,
+    aktif: row[5]! as bool,
+    roles: (row[6] as List?)?.cast<String>() ?? const [],
+  );
 
   Mahasiswa _toMahasiswa(ResultRow r) => Mahasiswa(
-        npm: r[0]! as String,
-        idUser: r[1]! as String,
-        namaLengkap: r[2]! as String,
-        idProgramStudi: r[3]! as String,
-        tahunMasuk: _int(r[4]),
-        jenisKelamin: r[5]! as String,
-        tanggalLahir: r[6] as DateTime?,
-        status: r[7]! as String,
-        idDosenWali: r[8] as String?,
-        nik: r[9] as String?,
-        namaIbuKandung: r[10] as String?,
-      );
+    npm: r[0]! as String,
+    idUser: r[1]! as String,
+    namaLengkap: r[2]! as String,
+    idProgramStudi: r[3]! as String,
+    tahunMasuk: _int(r[4]),
+    jenisKelamin: r[5]! as String,
+    tanggalLahir: r[6] as DateTime?,
+    status: r[7]! as String,
+    idDosenWali: r[8] as String?,
+    nik: r[9] as String?,
+    namaIbuKandung: r[10] as String?,
+  );
 
   Dosen _toDosen(ResultRow r) => Dosen(
-        nidn: r[0]! as String,
-        idUser: r[1]! as String,
-        namaLengkap: r[2]! as String,
-        idProgramStudi: r[3]! as String,
-        status: r[4]! as String,
-        gelarAkademik: r[5] as String?,
-        jenisKelamin: r[6] as String?,
-        tanggalLahir: r[7] as DateTime?,
-      );
+    nidn: r[0]! as String,
+    idUser: r[1]! as String,
+    namaLengkap: r[2]! as String,
+    idProgramStudi: r[3]! as String,
+    status: r[4]! as String,
+    gelarAkademik: r[5] as String?,
+    jenisKelamin: r[6] as String?,
+    tanggalLahir: r[7] as DateTime?,
+  );
 
   static int _int(Object? value) => (value as num?)?.toInt() ?? 0;
 

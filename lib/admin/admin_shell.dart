@@ -75,6 +75,7 @@ class _AdminShellState extends State<AdminShell> {
     child: child,
   );
 
+  @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = width >= 1024;
@@ -241,74 +242,76 @@ class _AdminShellState extends State<AdminShell> {
     final currentRoute = adminDestinations[_index].route;
     final pos = mobileRoutes.indexOf(currentRoute);
     final bottomIndex = pos < 0 ? 4 : pos;
-    return PopScope(
-      canPop: _canPop,
-      onPopInvokedWithResult: (didPop, _) => _onPop(didPop),
-      child: Scaffold(
-        key: _scaffoldKey,
-        appBar: AppBar(
-          title: const Text('SIAKAD'),
-          actions: [
-            IconButton(
-              tooltip: 'Notifikasi',
-              onPressed: () {},
-              icon: const Icon(Icons.notifications_outlined),
-            ),
-            const SizedBox(width: 4),
-            _AccountMenu(label: widget.userLabel, onLogout: widget.onLogout),
-            const SizedBox(width: 12),
-          ],
-        ),
-        drawer: Drawer(
-          child: _AdminNavList(
-            selected: _index,
-            onTap: (i) {
-              _go(i);
-              Navigator.pop(context);
-            },
+    return _wrap(
+      PopScope(
+        canPop: _canPop,
+        onPopInvokedWithResult: (didPop, _) => _onPop(didPop),
+        child: Scaffold(
+          key: _scaffoldKey,
+          appBar: AppBar(
+            title: const Text('SIAKAD'),
+            actions: [
+              IconButton(
+                tooltip: 'Notifikasi',
+                onPressed: () {},
+                icon: const Icon(Icons.notifications_outlined),
+              ),
+              const SizedBox(width: 4),
+              _AccountMenu(label: widget.userLabel, onLogout: widget.onLogout),
+              const SizedBox(width: 12),
+            ],
           ),
-        ),
-        body: SafeArea(top: false, child: _Content(index: _index)),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: bottomIndex,
-          onDestinationSelected: (i) {
-            if (i == 4) {
-              _scaffoldKey.currentState?.openDrawer();
-            } else {
-              final route = mobileRoutes[i];
-              final target = adminDestinations.indexWhere(
-                (d) => d.route == route,
-              );
-              if (target >= 0) _go(target);
-            }
-          },
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.dashboard_outlined),
-              selectedIcon: Icon(Icons.dashboard),
-              label: 'Beranda',
+          drawer: Drawer(
+            child: _AdminNavList(
+              selected: _index,
+              onTap: (i) {
+                _go(i);
+                Navigator.pop(context);
+              },
             ),
-            NavigationDestination(
-              icon: Icon(Icons.meeting_room_outlined),
-              selectedIcon: Icon(Icons.meeting_room),
-              label: 'Kelas',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.fact_check_outlined),
-              selectedIcon: Icon(Icons.fact_check),
-              label: 'KRS',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.grade_outlined),
-              selectedIcon: Icon(Icons.grade),
-              label: 'Nilai',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.menu),
-              selectedIcon: Icon(Icons.menu_open),
-              label: 'Menu',
-            ),
-          ],
+          ),
+          body: SafeArea(top: false, child: _Content(index: _index)),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: bottomIndex,
+            onDestinationSelected: (i) {
+              if (i == 4) {
+                _scaffoldKey.currentState?.openDrawer();
+              } else {
+                final route = mobileRoutes[i];
+                final target = adminDestinations.indexWhere(
+                  (d) => d.route == route,
+                );
+                if (target >= 0) _go(target);
+              }
+            },
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.dashboard_outlined),
+                selectedIcon: Icon(Icons.dashboard),
+                label: 'Beranda',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.meeting_room_outlined),
+                selectedIcon: Icon(Icons.meeting_room),
+                label: 'Kelas',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.fact_check_outlined),
+                selectedIcon: Icon(Icons.fact_check),
+                label: 'KRS',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.grade_outlined),
+                selectedIcon: Icon(Icons.grade),
+                label: 'Nilai',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.menu),
+                selectedIcon: Icon(Icons.menu_open),
+                label: 'Menu',
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -1,11 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:siakad_kampus/admin/core/admin_api_scope.dart';
 import 'package:siakad_kampus/admin/pages/admin_dashboard_page.dart';
 import 'package:siakad_kampus/app/theme/siakad_theme.dart';
 
-Widget _wrap(Widget child) =>
-    MaterialApp(theme: SiakadTheme.light, home: Scaffold(body: child));
+import 'support/fake_api.dart';
+
+Widget _wrap(Widget child) => MaterialApp(
+  theme: SiakadTheme.light,
+  home: AdminApiScope(
+    apiClient: fakeApiClient(),
+    auth: null,
+    userLabel: 'A',
+    child: Scaffold(body: child),
+  ),
+);
 
 Future<void> _setSurface(WidgetTester tester, Size size) async {
   tester.view.physicalSize = size;
@@ -14,7 +24,7 @@ Future<void> _setSurface(WidgetTester tester, Size size) async {
 }
 
 void main() {
-  testWidgets('dashboard render KPI + warning + antrean (desktop)', (
+  testWidgets('dashboard render KPI + status operasional (desktop)', (
     tester,
   ) async {
     await _setSurface(tester, const Size(1280, 2200));
@@ -23,10 +33,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Mahasiswa Aktif'), findsOneWidget);
-    expect(find.text('Pusat Peringatan Dini'), findsOneWidget);
-    expect(find.text('Antrean Persetujuan'), findsOneWidget);
-    expect(find.text('Jejak Aktivitas Live'), findsOneWidget);
-    expect(find.text('Kesehatan Sistem'), findsOneWidget);
+    expect(find.text('Status Operasional'), findsOneWidget);
+    expect(find.text('KRS menunggu persetujuan'), findsOneWidget);
+    expect(find.text('Periode Aktif'), findsOneWidget);
   });
 
   testWidgets('mobile <600 pakai carousel KPI horizontal', (tester) async {
@@ -49,8 +58,9 @@ void main() {
     await tester.pumpWidget(_wrap(const AdminDashboardPage()));
     await tester.pump(const Duration(milliseconds: 800));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Presentasi: OFF'));
+    await tester.tap(find.text('Mode normal'));
     await tester.pumpAndSettle();
-    expect(find.text('1.4xx'), findsOneWidget);
+    expect(find.text('Mode presentasi'), findsOneWidget);
+    expect(find.text('1420'), findsNothing);
   });
 }

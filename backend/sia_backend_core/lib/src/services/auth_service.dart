@@ -1,12 +1,15 @@
+import '../auth/identifier.dart';
 import '../auth/token_service.dart';
 import '../exceptions/app_exception.dart';
 import '../models/app_user.dart';
 import '../repositories/contracts.dart';
 
 class AuthService {
-  AuthService({required AuthRepository repository, required TokenService tokens})
-      : _repository = repository,
-        _tokens = tokens;
+  AuthService({
+    required AuthRepository repository,
+    required TokenService tokens,
+  }) : _repository = repository,
+       _tokens = tokens;
 
   final AuthRepository _repository;
   final TokenService _tokens;
@@ -17,9 +20,16 @@ class AuthService {
     String? ip,
     String? userAgent,
   }) async {
-    final id = identifier.trim().toLowerCase();
+    final id = normalizeIdentifier(identifier);
     if (id.isEmpty || password.isEmpty) {
-      throw const ValidationException('Email/NPM/NIDN dan password wajib diisi.');
+      throw const ValidationException(
+        'Email (admin), NPM, atau NIDN dan password wajib diisi.',
+      );
+    }
+    if (!isEmailIdentifier(id) && !isNumericIdentifier(id)) {
+      throw const ValidationException(
+        'Gunakan email admin, NPM mahasiswa, atau NIDN dosen.',
+      );
     }
 
     final user = await _repository.authenticate(id, password);

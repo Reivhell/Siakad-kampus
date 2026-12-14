@@ -25,14 +25,19 @@ void main() {
     });
   });
 
-  group('fakeSignIn (stub)', () {
-    test('sukses untuk NPM valid + sandi non-kosong', () async {
-      expect(await fakeSignIn('2610010042', 'rahasia'), isNull);
+  group('validateIdentifier', () {
+    test('menerima email, NPM, dan NIDN', () {
+      expect(validateIdentifier('admin@kampus.ac.id'), isNull);
+      expect(validateIdentifier('2610010042'), isNull);
+      expect(validateIdentifier('0012345678'), isNull);
+      expect(validateIdentifier(' 0012345678 '), isNull);
     });
 
-    test('gagal untuk NPM / sandi invalid', () async {
-      expect(await fakeSignIn('123', 'rahasia'), isNotNull);
-      expect(await fakeSignIn('2610010042', ''), isNotNull);
+    test('menolak kosong, simbol, dan angka terlalu pendek', () {
+      expect(validateIdentifier(''), isNotNull);
+      expect(validateIdentifier('admin kampus'), isNotNull);
+      expect(validateIdentifier('admin@'), isNotNull);
+      expect(validateIdentifier('12345'), contains('8 digit'));
     });
   });
 }

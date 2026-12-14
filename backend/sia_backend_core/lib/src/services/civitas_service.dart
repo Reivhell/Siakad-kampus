@@ -13,15 +13,27 @@ class CivitasService {
 
   final CivitasRepository _repository;
 
-  Future<Page<Mahasiswa>> listMahasiswa(AppUser actor, PageRequest request, {String? status}) {
+  Future<Page<Mahasiswa>> listMahasiswa(
+    AppUser actor,
+    PageRequest request, {
+    String? status,
+  }) {
     _requireStaff(actor);
     if (status != null && !_mahasiswaStatus.contains(status)) {
       throw const ValidationException('Status mahasiswa tidak valid.');
     }
-    return _repository.listMahasiswa(actor, request.normalized(), status: status);
+    return _repository.listMahasiswa(
+      actor,
+      request.normalized(),
+      status: status,
+    );
   }
 
-  Future<Page<Dosen>> listDosen(AppUser actor, PageRequest request, {String? status}) {
+  Future<Page<Dosen>> listDosen(
+    AppUser actor,
+    PageRequest request, {
+    String? status,
+  }) {
     _requireStaff(actor);
     if (status != null && !_dosenStatus.contains(status)) {
       throw const ValidationException('Status dosen tidak valid.');
@@ -37,7 +49,10 @@ class CivitasService {
     return _repository.nextNpm(actor, prefix);
   }
 
-  Future<Mahasiswa> createMahasiswa(AppUser actor, CreateMahasiswaInput input) async {
+  Future<Mahasiswa> createMahasiswa(
+    AppUser actor,
+    CreateMahasiswaInput input,
+  ) async {
     _requireAdmin(actor);
     _validateEmail(input.email);
     if (input.namaLengkap.trim().length < 3) {
@@ -53,8 +68,10 @@ class CivitasService {
     if (input.npm != null && !RegExp(r'^[0-9]{10}$').hasMatch(input.npm!)) {
       throw const ValidationException('NPM harus tepat 10 digit angka.');
     }
-    if (input.password != null && input.password!.length < 8) {
-      throw const ValidationException('Password minimal 8 karakter.');
+    if (input.password == null || input.password!.length < 8) {
+      throw const ValidationException(
+        'Password awal wajib diisi, minimal 8 karakter.',
+      );
     }
     return _repository.createMahasiswa(actor, input);
   }
@@ -68,8 +85,10 @@ class CivitasService {
     if (input.namaLengkap.trim().length < 3) {
       throw const ValidationException('Nama minimal 3 karakter.');
     }
-    if (input.password != null && input.password!.length < 8) {
-      throw const ValidationException('Password minimal 8 karakter.');
+    if (input.password == null || input.password!.length < 8) {
+      throw const ValidationException(
+        'Password awal wajib diisi, minimal 8 karakter.',
+      );
     }
     return _repository.createDosen(actor, input);
   }
