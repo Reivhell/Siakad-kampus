@@ -1,5 +1,6 @@
 library sia_backend_core;
 
+export 'src/auth/identifier.dart';
 export 'src/auth/token_service.dart';
 export 'src/exceptions/app_exception.dart';
 export 'src/models/app_user.dart';

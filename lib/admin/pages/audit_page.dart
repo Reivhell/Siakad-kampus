@@ -35,7 +35,7 @@ class _AuditPageState extends State<AuditPage> {
   void initState() {
     super.initState();
     _all = const [];
-    _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
   Future<void> _load() async {
@@ -75,8 +75,8 @@ class _AuditPageState extends State<AuditPage> {
                       (k, v) => MapEntry(k.toString(), v.toString()),
                     )
                   : const {},
-              hashPrev: '',
-              hash: '',
+              hashPrev: (raw['hash_sebelumnya'] ?? '').toString(),
+              hash: (raw['hash_integritas'] ?? '').toString(),
             ),
           );
         }
@@ -240,6 +240,25 @@ class _AuditPageState extends State<AuditPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loadError != null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _loadError!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.tonal(
+              onPressed: _load,
+              child: const Text('Muat ulang'),
+            ),
+          ],
+        ),
+      );
+    }
     final width = MediaQuery.sizeOf(context).width;
     final filtered = _filtered;
     final pages = (filtered.length / _perPage).ceil().clamp(1, 999);

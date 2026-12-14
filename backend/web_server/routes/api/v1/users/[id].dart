@@ -12,6 +12,11 @@ Future<Response> onRequest(RequestContext context, String id) async {
 
   if (context.request.method == HttpMethod.patch) {
     final body = await jsonBody(context);
+    final password = body['password'];
+    if (password is String) {
+      await app.users.resetPassword(actor, id, password);
+      return ok({'ok': true});
+    }
     final user = await app.users.update(
       actor,
       id,

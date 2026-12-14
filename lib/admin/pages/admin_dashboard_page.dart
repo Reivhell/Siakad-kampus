@@ -297,14 +297,20 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
       );
     }
     final cols = isDesktop ? 3 : 2;
-    return GridView.count(
-      crossAxisCount: cols,
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      childAspectRatio: 2.4,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      children: tiles,
+    // Wrap + lebar eksplisit: tinggi kartu mengikuti isi, jadi judul yang
+    // wrap 2–3 baris atau teks 1.3× tidak lagi meluber seperti grid rasio
+    // tetap (childAspectRatio 2.4).
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final tileWidth = (constraints.maxWidth - 12 * (cols - 1)) / cols;
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final t in tiles) SizedBox(width: tileWidth, child: t),
+          ],
+        );
+      },
     );
   }
 }

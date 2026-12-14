@@ -60,11 +60,11 @@ dart_frog dev          # atau jalankan build production
 
 Uji login memakai akun hasil migrasi (password lama tetap berlaku):
 
-| Akun | Password |
-|---|---|
-| `admin@kampus.ac.id` | `Admin#12345` |
-| `dosen@kampus.ac.id` | `Dosen#12345` |
-| `mahasiswa@kampus.ac.id` | `Mhs#12345` |
+| Akun                     | Password      |
+| ------------------------ | ------------- |
+| `admin@kampus.ac.id`     | `Admin#12345` |
+| `dosen@kampus.ac.id`     | `Dosen#12345` |
+| `mahasiswa@kampus.ac.id` | `Mhs#12345`   |
 
 Cek cepat di SQL Editor Supabase:
 

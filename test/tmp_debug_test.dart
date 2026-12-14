@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:siakad_kampus/shared/api_client.dart';
-import 'package:siakad_kampus/shared/app_session.dart';
 import 'package:siakad_kampus/shared/login/login_page.dart';
 
 void main() {

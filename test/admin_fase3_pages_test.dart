@@ -1,13 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:siakad_kampus/admin/core/admin_api_scope.dart';
 import 'package:siakad_kampus/admin/pages/civitas_page.dart';
 import 'package:siakad_kampus/admin/pages/krs_page.dart';
 import 'package:siakad_kampus/admin/pages/scheduling_page.dart';
 import 'package:siakad_kampus/app/theme/siakad_theme.dart';
 
-Widget _wrap(Widget child) =>
-    MaterialApp(theme: SiakadTheme.light, home: Scaffold(body: child));
+import 'support/fake_api.dart';
+
+Widget _wrap(Widget child) => MaterialApp(
+  theme: SiakadTheme.light,
+  home: AdminApiScope(
+    apiClient: fakeApiClient(),
+    auth: null,
+    userLabel: 'A',
+    child: Scaffold(body: child),
+  ),
+);
 
 Future<void> _surface(WidgetTester tester, Size s) async {
   tester.view.physicalSize = s;

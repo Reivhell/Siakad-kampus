@@ -4,13 +4,11 @@ import 'api_client.dart';
 import 'app_session.dart';
 import 'secure_storage.dart';
 
-/// Kelola sesi autentikasi admin di Flutter: menyimpan JWT dan payload sesi
+/// Kelola sesi autentikasi: menyimpan JWT dan payload sesi
 /// ke [SecureStorage], memulihkannya saat aplikasi dibuka, dan membersihkannya
 /// saat keluar.
 class AuthService {
-  AuthService({
-    required this.apiClient,
-  });
+  AuthService({required this.apiClient});
 
   final ApiClient apiClient;
 
@@ -28,9 +26,10 @@ class AuthService {
     await _restoreSession();
   }
 
-  /// Login dengan NPM dan kata sandi, lalu simpan sesi ke penyimpanan.
-  Future<AppSession> login(String npm, String password) async {
-    final result = await apiClient.login(npm, password);
+  /// Login dengan email (admin), NPM (mahasiswa), atau NIDN (dosen) dan kata
+  /// sandi, lalu simpan sesi ke penyimpanan.
+  Future<AppSession> login(String identifier, String password) async {
+    final result = await apiClient.login(identifier, password);
     final session = AppSession(
       npm: result.npm,
       role: resolveRole(result.npm, user: result.user),
@@ -110,10 +109,7 @@ class AuthService {
 
   Future<void> _persist(AppSession session) async {
     await SecureStorage.writeToken(session.token!);
-    final json = jsonEncode({
-      'npm': session.npm,
-      'user': session.user,
-    });
+    final json = jsonEncode({'npm': session.npm, 'user': session.user});
     await SecureStorage.writeSession(json);
   }
 }

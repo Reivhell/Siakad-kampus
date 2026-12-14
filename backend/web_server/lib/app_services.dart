@@ -12,6 +12,7 @@ class AppServices {
     required CivitasRepository civitasRepository,
     required DashboardRepository dashboardRepository,
     required AuditRepository auditRepository,
+    required LetterRepository letterRepository,
     required TokenService tokens,
     required Future<void> Function() closeBackend,
   }) : auth = AuthService(repository: authRepository, tokens: tokens),
@@ -20,6 +21,7 @@ class AppServices {
        civitas = CivitasService(civitasRepository),
        dashboard = DashboardService(dashboardRepository),
        audit = AuditService(auditRepository),
+       letters = letterRepository,
        _closeBackend = closeBackend;
 
   factory AppServices.fromEnvironment({Map<String, String>? env}) {
@@ -41,6 +43,7 @@ class AppServices {
     late final CivitasRepository civitasRepository;
     late final DashboardRepository dashboardRepository;
     late final AuditRepository auditRepository;
+    late final LetterRepository letterRepository;
     late final Future<void> Function() closeBackend;
 
     if (supabaseUrl != null &&
@@ -58,10 +61,12 @@ class AppServices {
       civitasRepository = backend;
       dashboardRepository = backend;
       auditRepository = backend;
+      letterRepository = backend;
       closeBackend = backend.close;
     } else {
       // Backend melalui Postgres mentah (default development).
-      final url = values['DATABASE_URL'] ??
+      final url =
+          values['DATABASE_URL'] ??
           'postgresql://postgres@127.0.0.1:5432/siakad';
       final backend = PostgresBackend(url);
       authRepository = backend;
@@ -70,6 +75,7 @@ class AppServices {
       civitasRepository = backend;
       dashboardRepository = backend;
       auditRepository = backend;
+      letterRepository = backend;
       closeBackend = backend.close;
     }
 
@@ -80,6 +86,7 @@ class AppServices {
       civitasRepository: civitasRepository,
       dashboardRepository: dashboardRepository,
       auditRepository: auditRepository,
+      letterRepository: letterRepository,
       tokens: tokens,
       closeBackend: closeBackend,
     );
@@ -91,6 +98,7 @@ class AppServices {
   final CivitasService civitas;
   final DashboardService dashboard;
   final AuditService audit;
+  final LetterRepository letters;
   final Future<void> Function() _closeBackend;
 
   Future<void> close() => _closeBackend();
