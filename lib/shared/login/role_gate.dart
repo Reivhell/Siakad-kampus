@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../admin/admin_shell.dart';
+import '../../mahasiswa/mahasiswa_shell.dart';
 import '../../shared/api_client.dart';
 import '../../shared/app_session.dart';
 import '../../shared/auth_service.dart';
@@ -78,10 +79,9 @@ class _RoleGateState extends State<RoleGate> {
           onLogout: _logout,
         );
       case AppRole.mahasiswa:
-        return _RolePlaceholder(
-          title: 'Dasbor Mahasiswa',
-          subtitle: 'KRS, jadwal, dan nilai menyusul di modul mahasiswa.',
-          userLabel: session.npm,
+        return MahasiswaShell(
+          npm: session.npm,
+          nama: session.displayName,
           onLogout: _logout,
         );
     }

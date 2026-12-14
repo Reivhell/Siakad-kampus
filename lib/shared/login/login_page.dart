@@ -489,14 +489,14 @@ class _LoginCard extends StatelessWidget {
               const SizedBox(height: 26),
               TextFormField(
                 controller: npm,
-                validator: validateNpm,
-                keyboardType: TextInputType.number,
-                maxLength: 10,
+                validator: validateIdentifier,
+                keyboardType: TextInputType.emailAddress,
+                maxLength: 100,
                 style: AppTypography.identifier(15)
                     .copyWith(color: AppColors.darkTextPrimary),
                 decoration: const InputDecoration(
-                  labelText: 'NPM',
-                  hintText: 'cth. 2610010042',
+                  labelText: 'Email / NPM / NIDN',
+                  hintText: 'admin@kampus.ac.id • 2610010042 • 0012345678',
                   floatingLabelStyle: TextStyle(color: AppColors.darkGold),
                   prefixIcon: Icon(Icons.badge_outlined),
                   border: _fieldBorder,

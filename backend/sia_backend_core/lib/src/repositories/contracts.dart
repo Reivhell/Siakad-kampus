@@ -11,9 +11,14 @@ abstract interface class AuthRepository {
 }
 
 abstract interface class UserRepository {
-  Future<Page<AppUser>> list(AppUser actor, PageRequest request, {String? role});
+  Future<Page<AppUser>> list(
+    AppUser actor,
+    PageRequest request, {
+    String? role,
+  });
   Future<AppUser?> findById(String id);
-  Future<AppUser> create(AppUser actor, {
+  Future<AppUser> create(
+    AppUser actor, {
     required String email,
     required String namaLengkap,
     required List<String> roles,
@@ -30,6 +35,7 @@ abstract interface class UserRepository {
     List<String>? roles,
   });
   Future<List<String>> roles(AppUser actor);
+  Future<void> resetPassword(AppUser actor, String id, String password);
 }
 
 abstract interface class MasterRepository {
@@ -38,15 +44,46 @@ abstract interface class MasterRepository {
   Future<List<Ruangan>> ruangan(AppUser actor);
   Future<List<MataKuliah>> mataKuliah(AppUser actor);
   Future<List<Kurikulum>> kurikulum(AppUser actor);
-  Future<ProgramStudi> saveProgramStudi(AppUser actor, {String? id, required String kode, required String nama, required String jenjang});
-  Future<PeriodeAkademik> savePeriode(AppUser actor, {String? id, required String nama, required String tahunAkademik, required String semester, required DateTime tanggalMulai, required DateTime tanggalSelesai, bool aktif = false});
+  Future<ProgramStudi> saveProgramStudi(
+    AppUser actor, {
+    String? id,
+    required String kode,
+    required String nama,
+    required String jenjang,
+  });
+  Future<PeriodeAkademik> savePeriode(
+    AppUser actor, {
+    String? id,
+    required String nama,
+    required String tahunAkademik,
+    required String semester,
+    required DateTime tanggalMulai,
+    required DateTime tanggalSelesai,
+    bool aktif = false,
+  });
   Future<PeriodeAkademik> activatePeriode(AppUser actor, String id);
-  Future<Ruangan> saveRuangan(AppUser actor, {String? id, required String kode, required String nama, required int kapasitas, String? gedung, bool aktif = true});
+  Future<Ruangan> saveRuangan(
+    AppUser actor, {
+    String? id,
+    required String kode,
+    required String nama,
+    required int kapasitas,
+    String? gedung,
+    bool aktif = true,
+  });
 }
 
 abstract interface class CivitasRepository {
-  Future<Page<Mahasiswa>> listMahasiswa(AppUser actor, PageRequest request, {String? status});
-  Future<Page<Dosen>> listDosen(AppUser actor, PageRequest request, {String? status});
+  Future<Page<Mahasiswa>> listMahasiswa(
+    AppUser actor,
+    PageRequest request, {
+    String? status,
+  });
+  Future<Page<Dosen>> listDosen(
+    AppUser actor,
+    PageRequest request, {
+    String? status,
+  });
   Future<String> nextNpm(AppUser actor, String prefix);
   Future<Mahasiswa> createMahasiswa(AppUser actor, CreateMahasiswaInput input);
   Future<Dosen> createDosen(AppUser actor, CreateDosenInput input);
@@ -58,7 +95,13 @@ abstract interface class CivitasRepository {
     String? idDosenWali,
     String? telepon,
   });
-  Future<Dosen> updateDosen(AppUser actor, String nidn, {String? namaLengkap, String? status, String? telepon});
+  Future<Dosen> updateDosen(
+    AppUser actor,
+    String nidn, {
+    String? namaLengkap,
+    String? status,
+    String? telepon,
+  });
 }
 
 abstract interface class DashboardRepository {
@@ -67,4 +110,9 @@ abstract interface class DashboardRepository {
 
 abstract interface class AuditRepository {
   Future<Page<AuditLog>> listLogs(AppUser actor, PageRequest request);
+}
+
+/// Verifikasi surat publik (tanpa login) — token UUID pada dokumen.
+abstract interface class LetterRepository {
+  Future<Map<String, Object?>?> verifyLetter(String token);
 }

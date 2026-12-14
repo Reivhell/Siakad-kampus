@@ -3,10 +3,11 @@ import 'package:sia_backend_core/sia_backend_core.dart';
 import 'package:uuid/uuid.dart';
 
 /// Implementasi [AuthRepository], [UserRepository], [MasterRepository],
-/// [CivitasRepository], [DashboardRepository], dan [AuditRepository] melalui
-/// Supabase (PostgREST + GoTrue Auth) dengan kunci service role sehingga
-/// operasi backend melewati RLS — ekuivalen [PostgresBackend] tapi melalui
-/// Supabase client daripada `package:postgres` mentah.
+/// [CivitasRepository], [DashboardRepository], [AuditRepository], dan
+/// [LetterRepository] melalui Supabase (PostgREST + GoTrue Auth) dengan kunci
+/// service role sehingga operasi backend melewati RLS — ekuivalen
+/// [PostgresBackend] tapi melalui Supabase client daripada `package:postgres`
+/// mentah.
 ///
 /// Variabel lingkungan yang dibutuhkan:
 ///   - SUPABASE_URL
@@ -18,33 +19,48 @@ class SupabaseBackend
         MasterRepository,
         CivitasRepository,
         DashboardRepository,
-        AuditRepository {
+        AuditRepository,
+        LetterRepository {
   SupabaseBackend({String? url, String? serviceRoleKey}) {
     final u = (url ?? const String.fromEnvironment('SUPABASE_URL')).trim();
-    final k = (serviceRoleKey ??
-            const String.fromEnvironment('SUPABASE_SERVICE_ROLE_KEY'))
-        .trim();
+    final k =
+        (serviceRoleKey ??
+                const String.fromEnvironment('SUPABASE_SERVICE_ROLE_KEY'))
+            .trim();
     if (u.isEmpty) {
       throw ArgumentError('SUPABASE_URL wajib diisi.');
     }
     if (k.isEmpty) {
       throw ArgumentError('SUPABASE_SERVICE_ROLE_KEY wajib diisi.');
     }
+    _url = u;
+    _serviceRoleKey = k;
     _client = SupabaseClient(u, k);
   }
 
+  late final String _url;
+  late final String _serviceRoleKey;
   late final SupabaseClient _client;
 
   // ================================================================== auth
 
   @override
   Future<AppUser?> authenticate(String identifier, String password) async {
-    final id = identifier.trim();
+    final id = normalizeIdentifier(identifier);
     if (id.isEmpty || password.isEmpty) return null;
-    final email = await _resolveEmail(id);
+    final email = await _resolveLoginEmail(id);
     if (email == null) return null;
+
+    // Client sementara: signInWithPassword mengubah sesi client. Memakainya
+    // pada client service-role akan membuat request berikutnya berjalan
+    // sebagai user tersebut (RLS), bukan service role.
+    final authClient = SupabaseClient(
+      _url,
+      _serviceRoleKey,
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+    );
     try {
-      final res = await _client.auth.signInWithPassword(
+      final res = await authClient.auth.signInWithPassword(
         email: email,
         password: password,
       );
@@ -53,6 +69,8 @@ class SupabaseBackend
       return await _fetchProfile(user.id);
     } on AuthException {
       return null;
+    } finally {
+      await authClient.dispose();
     }
   }
 
@@ -66,25 +84,36 @@ class SupabaseBackend
   }
 
   @override
-  Future<void> recordLogin(String userId, {String? ip, String? userAgent}) async {
-    await run(() => _client.from('log_aktivitas').insert({
-          'id_user': userId,
-          'aksi': 'LOGIN',
-          'entitas': 'user',
-          'alamat_ip': ip,
-          'user_agent': userAgent,
-          'metadata': {'source': 'api'},
-        }));
+  Future<void> recordLogin(
+    String userId, {
+    String? ip,
+    String? userAgent,
+  }) async {
+    await run(
+      () => _client.from('log_aktivitas').insert({
+        'id_user': userId,
+        'aksi': 'LOGIN',
+        'entitas': 'user',
+        'alamat_ip': ip,
+        'user_agent': userAgent,
+        'metadata': {'source': 'api'},
+      }),
+    );
   }
 
   // ================================================================== users
 
   @override
-  Future<Page<AppUser>> list(AppUser actor, PageRequest request,
-      {String? role}) async {
+  Future<Page<AppUser>> list(
+    AppUser actor,
+    PageRequest request, {
+    String? role,
+  }) async {
     final normalized = request.normalized();
     final q = normalized.query;
-    final roleIds = role == null ? const <String>{} : await _userIdsByRole(role);
+    final roleIds = role == null
+        ? const <String>{}
+        : await _userIdsByRole(role);
 
     var countB = _client.from('user').select('id');
     if (q != null && q.isNotEmpty) {
@@ -96,7 +125,9 @@ class SupabaseBackend
     final countResp = await countB.count(CountOption.exact);
     final total = countResp.count;
 
-    var dataB = _client.from('user').select('id,email,nama_lengkap,telepon,url_avatar,aktif');
+    var dataB = _client
+        .from('user')
+        .select('id,email,nama_lengkap,telepon,url_avatar,aktif');
     if (q != null && q.isNotEmpty) {
       dataB = dataB.or('email.ilike.%$q%,nama_lengkap.ilike.%$q%');
     }
@@ -108,19 +139,22 @@ class SupabaseBackend
         .order('nama_lengkap')
         .range(offset, offset + normalized.limit - 1);
     final roleMap = await _roleNamesForUsers(
-        rows.map((r) => r['id'] as String).toList(growable: false));
+      rows.map((r) => r['id'] as String).toList(growable: false),
+    );
 
     return Page(
       items: rows
-          .map((r) => AppUser(
-                id: r['id'] as String,
-                email: r['email'] as String,
-                namaLengkap: r['nama_lengkap'] as String,
-                telepon: r['telepon'] as String?,
-                urlAvatar: r['url_avatar'] as String?,
-                aktif: r['aktif'] as bool,
-                roles: roleMap[r['id'] as String] ?? const [],
-              ))
+          .map(
+            (r) => AppUser(
+              id: r['id'] as String,
+              email: r['email'] as String,
+              namaLengkap: r['nama_lengkap'] as String,
+              telepon: r['telepon'] as String?,
+              urlAvatar: r['url_avatar'] as String?,
+              aktif: r['aktif'] as bool,
+              roles: roleMap[r['id'] as String] ?? const [],
+            ),
+          )
           .toList(),
       total: total,
       page: normalized.page,
@@ -129,7 +163,8 @@ class SupabaseBackend
   }
 
   @override
-  Future<AppUser> create(AppUser actor, {
+  Future<AppUser> create(
+    AppUser actor, {
     required String email,
     required String namaLengkap,
     required List<String> roles,
@@ -145,8 +180,12 @@ class SupabaseBackend
     }
     final cleanRoles = roles.map((e) => e.toUpperCase()).toSet().toList();
     if (cleanRoles.isEmpty ||
-        !cleanRoles.every((r) => r == 'ADMIN' || r == 'DOSEN' || r == 'MAHASISWA')) {
-      throw const ValidationException('Role harus ADMIN, DOSEN, atau MAHASISWA.');
+        !cleanRoles.every(
+          (r) => r == 'ADMIN' || r == 'DOSEN' || r == 'MAHASISWA',
+        )) {
+      throw const ValidationException(
+        'Role harus ADMIN, DOSEN, atau MAHASISWA.',
+      );
     }
     if (password != null && password.length < 8) {
       throw const ValidationException('Password minimal 8 karakter.');
@@ -156,7 +195,7 @@ class SupabaseBackend
       final created = await _client.auth.admin.createUser(
         AdminUserAttributes(
           email: cleanEmail,
-          password: password ?? 'SIAKAD#2026',
+          password: password!,
           emailConfirm: true,
           userMetadata: {'nama_lengkap': namaLengkap.trim()},
         ),
@@ -175,12 +214,15 @@ class SupabaseBackend
       return id;
     });
     final user = await findById(uid);
-    if (user == null) throw const NotFoundException('Pengguna tidak ditemukan.');
+    if (user == null)
+      throw const NotFoundException('Pengguna tidak ditemukan.');
     return user;
   }
 
   @override
-  Future<AppUser> update(AppUser actor, String id, {
+  Future<AppUser> update(
+    AppUser actor,
+    String id, {
     String? namaLengkap,
     String? telepon,
     String? urlAvatar,
@@ -193,8 +235,12 @@ class SupabaseBackend
     final cleanRoles = roles?.map((e) => e.toUpperCase()).toSet().toList();
     if (cleanRoles != null &&
         (cleanRoles.isEmpty ||
-            !cleanRoles.every((r) => r == 'ADMIN' || r == 'DOSEN' || r == 'MAHASISWA'))) {
-      throw const ValidationException('Role harus ADMIN, DOSEN, atau MAHASISWA.');
+            !cleanRoles.every(
+              (r) => r == 'ADMIN' || r == 'DOSEN' || r == 'MAHASISWA',
+            ))) {
+      throw const ValidationException(
+        'Role harus ADMIN, DOSEN, atau MAHASISWA.',
+      );
     }
 
     await run(() async {
@@ -213,7 +259,8 @@ class SupabaseBackend
       });
     });
     final user = await findById(id);
-    if (user == null) throw const NotFoundException('Pengguna tidak ditemukan.');
+    if (user == null)
+      throw const NotFoundException('Pengguna tidak ditemukan.');
     return user;
   }
 
@@ -223,155 +270,289 @@ class SupabaseBackend
     return rows.map((r) => r['nama'] as String).toList();
   }
 
+  @override
+  Future<void> resetPassword(AppUser actor, String id, String password) {
+    return run(() async {
+      await _client.auth.admin.updateUserById(
+        id,
+        attributes: AdminUserAttributes(password: password),
+      );
+      await _audit(actor.id, 'USER_RESET_PASSWORD', 'user', id, const {});
+    });
+  }
+
   // ================================================================== master
 
   @override
   Future<List<ProgramStudi>> programStudi(AppUser actor) async {
-    final rows = await _client.from('program_studi')
+    final rows = await _client
+        .from('program_studi')
         .select('id,nama,kode,jenjang')
         .order('nama');
     return rows
-        .map((r) => ProgramStudi(
-              id: r['id'] as String,
-              nama: r['nama'] as String,
-              kode: r['kode'] as String,
-              jenjang: r['jenjang'] as String,
-            ))
+        .map(
+          (r) => ProgramStudi(
+            id: r['id'] as String,
+            nama: r['nama'] as String,
+            kode: r['kode'] as String,
+            jenjang: r['jenjang'] as String,
+          ),
+        )
         .toList();
   }
 
   @override
   Future<List<PeriodeAkademik>> periode(AppUser actor) async {
-    final rows = await _client.from('periode_akademik')
+    final rows = await _client
+        .from('periode_akademik')
         .select(
-            'id,nama,tahun_akademik,semester,tanggal_mulai,tanggal_selesai,aktif')
+          'id,nama,tahun_akademik,semester,tanggal_mulai,tanggal_selesai,aktif',
+        )
         .order('aktif', ascending: false)
         .order('tanggal_mulai', ascending: false);
     return rows
-        .map((r) => PeriodeAkademik(
-              id: r['id'] as String,
-              nama: r['nama'] as String,
-              tahunAkademik: r['tahun_akademik'] as String,
-              semester: r['semester'] as String,
-              tanggalMulai: _parseDate(r['tanggal_mulai'])!,
-              tanggalSelesai: _parseDate(r['tanggal_selesai'])!,
-              aktif: r['aktif'] as bool,
-            ))
+        .map(
+          (r) => PeriodeAkademik(
+            id: r['id'] as String,
+            nama: r['nama'] as String,
+            tahunAkademik: r['tahun_akademik'] as String,
+            semester: r['semester'] as String,
+            tanggalMulai: _parseDate(r['tanggal_mulai'])!,
+            tanggalSelesai: _parseDate(r['tanggal_selesai'])!,
+            aktif: r['aktif'] as bool,
+          ),
+        )
         .toList();
   }
 
   @override
   Future<List<Ruangan>> ruangan(AppUser actor) async {
-    final rows = await _client.from('ruangan')
+    final rows = await _client
+        .from('ruangan')
         .select('id,kode,nama,kapasitas,gedung')
         .order('kode');
     return rows
-        .map((r) => Ruangan(
-              id: r['id'] as String,
-              kode: r['kode'] as String,
-              nama: r['nama'] as String,
-              kapasitas: _int(r['kapasitas']),
-              gedung: r['gedung'] as String?,
-            ))
+        .map(
+          (r) => Ruangan(
+            id: r['id'] as String,
+            kode: r['kode'] as String,
+            nama: r['nama'] as String,
+            kapasitas: _int(r['kapasitas']),
+            gedung: r['gedung'] as String?,
+          ),
+        )
         .toList();
   }
 
   @override
   Future<List<MataKuliah>> mataKuliah(AppUser actor) async {
-    final rows = await _client.from('mata_kuliah')
+    final rows = await _client
+        .from('mata_kuliah')
         .select(
-            'id,kode,nama,sks,semester,jenis,sks_teori,sks_praktikum,deskripsi')
+          'id,kode,nama,sks,semester,jenis,sks_teori,sks_praktikum,deskripsi',
+        )
         .order('kode');
     return rows
-        .map((r) => MataKuliah(
-              id: r['id'] as String,
-              kode: r['kode'] as String,
-              nama: r['nama'] as String,
-              sks: _int(r['sks']),
-              semester: _int(r['semester']),
-              jenis: r['jenis'] as String,
-              sksTeori: _int(r['sks_teori']),
-              sksPraktikum: _int(r['sks_praktikum']),
-              deskripsi: r['deskripsi'] as String?,
-            ))
+        .map(
+          (r) => MataKuliah(
+            id: r['id'] as String,
+            kode: r['kode'] as String,
+            nama: r['nama'] as String,
+            sks: _int(r['sks']),
+            semester: _int(r['semester']),
+            jenis: r['jenis'] as String,
+            sksTeori: _int(r['sks_teori']),
+            sksPraktikum: _int(r['sks_praktikum']),
+            deskripsi: r['deskripsi'] as String?,
+          ),
+        )
         .toList();
   }
 
   @override
   Future<List<Kurikulum>> kurikulum(AppUser actor) async {
-    final rows = await _client.from('kurikulum')
+    final rows = await _client
+        .from('kurikulum')
         .select('id,id_program_studi,nama,tahun,aktif,total_sks_lulus')
         .order('tahun', ascending: false)
         .order('nama');
     return rows
-        .map((r) => Kurikulum(
-              id: r['id'] as String,
-              idProgramStudi: r['id_program_studi'] as String,
-              nama: r['nama'] as String,
-              tahun: _int(r['tahun']),
-              aktif: r['aktif'] as bool,
-              totalSksLulus: _int(r['total_sks_lulus']),
-            ))
+        .map(
+          (r) => Kurikulum(
+            id: r['id'] as String,
+            idProgramStudi: r['id_program_studi'] as String,
+            nama: r['nama'] as String,
+            tahun: _int(r['tahun']),
+            aktif: r['aktif'] as bool,
+            totalSksLulus: _int(r['total_sks_lulus']),
+          ),
+        )
         .toList();
   }
 
   @override
-  Future<ProgramStudi> saveProgramStudi(AppUser actor, {String? id, required String kode, required String nama, required String jenjang}) async {
+  Future<ProgramStudi> saveProgramStudi(
+    AppUser actor, {
+    String? id,
+    required String kode,
+    required String nama,
+    required String jenjang,
+  }) async {
     final payload = {'kode': kode, 'nama': nama, 'jenjang': jenjang};
     final row = id == null
-        ? (await _client.from('program_studi').insert(payload).select().single())
-        : (await _client.from('program_studi').update(payload).eq('id', id).select().single());
-    await _audit(actor.id, id == null ? 'PRODI_CREATE' : 'PRODI_UPDATE', 'program_studi', row['id'] as String, {'kode': kode});
-    return ProgramStudi(id: row['id'] as String, nama: row['nama'] as String, kode: row['kode'] as String, jenjang: row['jenjang'] as String);
+        ? (await _client
+              .from('program_studi')
+              .insert(payload)
+              .select()
+              .single())
+        : (await _client
+              .from('program_studi')
+              .update(payload)
+              .eq('id', id)
+              .select()
+              .single());
+    await _audit(
+      actor.id,
+      id == null ? 'PRODI_CREATE' : 'PRODI_UPDATE',
+      'program_studi',
+      row['id'] as String,
+      {'kode': kode},
+    );
+    return ProgramStudi(
+      id: row['id'] as String,
+      nama: row['nama'] as String,
+      kode: row['kode'] as String,
+      jenjang: row['jenjang'] as String,
+    );
   }
 
   @override
-  Future<PeriodeAkademik> savePeriode(AppUser actor, {String? id, required String nama, required String tahunAkademik, required String semester, required DateTime tanggalMulai, required DateTime tanggalSelesai, bool aktif = false}) async {
+  Future<PeriodeAkademik> savePeriode(
+    AppUser actor, {
+    String? id,
+    required String nama,
+    required String tahunAkademik,
+    required String semester,
+    required DateTime tanggalMulai,
+    required DateTime tanggalSelesai,
+    bool aktif = false,
+  }) async {
     if (aktif) {
-      await _client.from('periode_akademik').update({'aktif': false}).eq('aktif', true);
+      await _client
+          .from('periode_akademik')
+          .update({'aktif': false})
+          .eq('aktif', true);
     }
     final payload = {
-      'nama': nama, 'tahun_akademik': tahunAkademik, 'semester': semester,
+      'nama': nama,
+      'tahun_akademik': tahunAkademik,
+      'semester': semester,
       'tanggal_mulai': tanggalMulai.toIso8601String().split('T').first,
       'tanggal_selesai': tanggalSelesai.toIso8601String().split('T').first,
       'aktif': aktif,
     };
     final row = id == null
-        ? (await _client.from('periode_akademik').insert(payload).select().single())
-        : (await _client.from('periode_akademik').update(payload).eq('id', id).select().single());
-    await _audit(actor.id, id == null ? 'PERIODE_CREATE' : 'PERIODE_UPDATE', 'periode_akademik', row['id'] as String, {'nama': nama});
+        ? (await _client
+              .from('periode_akademik')
+              .insert(payload)
+              .select()
+              .single())
+        : (await _client
+              .from('periode_akademik')
+              .update(payload)
+              .eq('id', id)
+              .select()
+              .single());
+    await _audit(
+      actor.id,
+      id == null ? 'PERIODE_CREATE' : 'PERIODE_UPDATE',
+      'periode_akademik',
+      row['id'] as String,
+      {'nama': nama},
+    );
     return _toPeriode(row);
   }
 
   @override
   Future<PeriodeAkademik> activatePeriode(AppUser actor, String id) async {
-    await _client.from('periode_akademik').update({'aktif': false}).eq('aktif', true);
-    final row = await _client.from('periode_akademik').update({'aktif': true}).eq('id', id).select().single();
-    await _audit(actor.id, 'PERIODE_ACTIVATE', 'periode_akademik', id, const {});
+    await _client
+        .from('periode_akademik')
+        .update({'aktif': false})
+        .eq('aktif', true);
+    final row = await _client
+        .from('periode_akademik')
+        .update({'aktif': true})
+        .eq('id', id)
+        .select()
+        .single();
+    await _audit(
+      actor.id,
+      'PERIODE_ACTIVATE',
+      'periode_akademik',
+      id,
+      const {},
+    );
     return _toPeriode(row);
   }
 
   @override
-  Future<Ruangan> saveRuangan(AppUser actor, {String? id, required String kode, required String nama, required int kapasitas, String? gedung, bool aktif = true}) async {
-    final payload = {'kode': kode, 'nama': nama, 'kapasitas': kapasitas, 'gedung': gedung};
+  Future<Ruangan> saveRuangan(
+    AppUser actor, {
+    String? id,
+    required String kode,
+    required String nama,
+    required int kapasitas,
+    String? gedung,
+    bool aktif = true,
+  }) async {
+    final payload = {
+      'kode': kode,
+      'nama': nama,
+      'kapasitas': kapasitas,
+      'gedung': gedung,
+    };
     final row = id == null
         ? (await _client.from('ruangan').insert(payload).select().single())
-        : (await _client.from('ruangan').update(payload).eq('id', id).select().single());
-    await _audit(actor.id, id == null ? 'RUANGAN_CREATE' : 'RUANGAN_UPDATE', 'ruangan', row['id'] as String, {'kode': kode});
-    return Ruangan(id: row['id'] as String, kode: row['kode'] as String, nama: row['nama'] as String, kapasitas: _int(row['kapasitas']), gedung: row['gedung'] as String?);
+        : (await _client
+              .from('ruangan')
+              .update(payload)
+              .eq('id', id)
+              .select()
+              .single());
+    await _audit(
+      actor.id,
+      id == null ? 'RUANGAN_CREATE' : 'RUANGAN_UPDATE',
+      'ruangan',
+      row['id'] as String,
+      {'kode': kode},
+    );
+    return Ruangan(
+      id: row['id'] as String,
+      kode: row['kode'] as String,
+      nama: row['nama'] as String,
+      kapasitas: _int(row['kapasitas']),
+      gedung: row['gedung'] as String?,
+    );
   }
 
   PeriodeAkademik _toPeriode(Map<String, dynamic> r) => PeriodeAkademik(
-    id: r['id'] as String, nama: r['nama'] as String, tahunAkademik: r['tahun_akademik'] as String,
-    semester: r['semester'] as String, tanggalMulai: _parseDate(r['tanggal_mulai'])!,
-    tanggalSelesai: _parseDate(r['tanggal_selesai'])!, aktif: r['aktif'] as bool,
+    id: r['id'] as String,
+    nama: r['nama'] as String,
+    tahunAkademik: r['tahun_akademik'] as String,
+    semester: r['semester'] as String,
+    tanggalMulai: _parseDate(r['tanggal_mulai'])!,
+    tanggalSelesai: _parseDate(r['tanggal_selesai'])!,
+    aktif: r['aktif'] as bool,
   );
 
   // ================================================================== civitas
 
   @override
-  Future<Page<Mahasiswa>> listMahasiswa(AppUser actor, PageRequest request,
-      {String? status}) async {
+  Future<Page<Mahasiswa>> listMahasiswa(
+    AppUser actor,
+    PageRequest request, {
+    String? status,
+  }) async {
     if (status != null && !{'AKTIF', 'CUTI', 'LULUS', 'DO'}.contains(status)) {
       throw const ValidationException('Status mahasiswa tidak valid.');
     }
@@ -388,8 +569,11 @@ class SupabaseBackend
     final countResp = await countB.count(CountOption.exact);
     final total = countResp.count;
 
-    var dataB = _client.from('mahasiswa').select(
-        'npm,id_user,nama_lengkap,id_program_studi,tahun_masuk,jenis_kelamin,tanggal_lahir,status,id_dosen_wali,nik,nama_ibu_kandung');
+    var dataB = _client
+        .from('mahasiswa')
+        .select(
+          'npm,id_user,nama_lengkap,id_program_studi,tahun_masuk,jenis_kelamin,tanggal_lahir,status,id_dosen_wali,nik,nama_ibu_kandung',
+        );
     if (q != null && q.isNotEmpty) {
       dataB = dataB.or('npm.ilike.%$q%,nama_lengkap.ilike.%$q%');
     }
@@ -397,7 +581,9 @@ class SupabaseBackend
       dataB = dataB.eq('status', status);
     }
     final offset = normalized.offset;
-    final rows = await dataB.order('npm').range(offset, offset + normalized.limit - 1);
+    final rows = await dataB
+        .order('npm')
+        .range(offset, offset + normalized.limit - 1);
     return Page(
       items: rows.map(_toMahasiswa).toList(),
       total: total,
@@ -407,8 +593,11 @@ class SupabaseBackend
   }
 
   @override
-  Future<Page<Dosen>> listDosen(AppUser actor, PageRequest request,
-      {String? status}) async {
+  Future<Page<Dosen>> listDosen(
+    AppUser actor,
+    PageRequest request, {
+    String? status,
+  }) async {
     if (status != null && !{'AKTIF', 'TIDAK_AKTIF'}.contains(status)) {
       throw const ValidationException('Status dosen tidak valid.');
     }
@@ -425,8 +614,11 @@ class SupabaseBackend
     final countResp = await countB.count(CountOption.exact);
     final total = countResp.count;
 
-    var dataB = _client.from('dosen').select(
-        'nidn,id_user,nama_lengkap,id_program_studi,status,gelar_akademik,jenis_kelamin,tanggal_lahir');
+    var dataB = _client
+        .from('dosen')
+        .select(
+          'nidn,id_user,nama_lengkap,id_program_studi,status,gelar_akademik,jenis_kelamin,tanggal_lahir',
+        );
     if (q != null && q.isNotEmpty) {
       dataB = dataB.or('nidn.ilike.%$q%,nama_lengkap.ilike.%$q%');
     }
@@ -434,7 +626,9 @@ class SupabaseBackend
       dataB = dataB.eq('status', status);
     }
     final offset = normalized.offset;
-    final rows = await dataB.order('nama_lengkap').range(offset, offset + normalized.limit - 1);
+    final rows = await dataB
+        .order('nama_lengkap')
+        .range(offset, offset + normalized.limit - 1);
     return Page(
       items: rows.map(_toDosen).toList(),
       total: total,
@@ -453,7 +647,10 @@ class SupabaseBackend
   }
 
   @override
-  Future<Mahasiswa> createMahasiswa(AppUser actor, CreateMahasiswaInput input) async {
+  Future<Mahasiswa> createMahasiswa(
+    AppUser actor,
+    CreateMahasiswaInput input,
+  ) async {
     if (!_emailRe.hasMatch(input.email.trim())) {
       throw const ValidationException('Format email tidak valid.');
     }
@@ -476,12 +673,7 @@ class SupabaseBackend
 
     return run(() async {
       final npm = input.npm ?? await _generateNpm(input);
-      final password = input.password ??
-          (input.tanggalLahir == null
-              ? 'SIAKAD#2026'
-              : '$npm#${input.tanggalLahir!.day.toString().padLeft(2, '0')}'
-                  '${input.tanggalLahir!.month.toString().padLeft(2, '0')}'
-                  '${input.tanggalLahir!.year.toString().substring(2)}');
+      final password = input.password!;
 
       final created = await _client.auth.admin.createUser(
         AdminUserAttributes(
@@ -513,8 +705,9 @@ class SupabaseBackend
         'nik': input.nik,
         'nama_ibu_kandung': input.namaIbuKandung,
       });
-      await _audit(actor.id, 'MAHASISWA_CREATE', 'mahasiswa', npm,
-          {'email': input.email});
+      await _audit(actor.id, 'MAHASISWA_CREATE', 'mahasiswa', npm, {
+        'email': input.email,
+      });
       return (await _findMahasiswa(npm))!;
     });
   }
@@ -535,7 +728,7 @@ class SupabaseBackend
     }
 
     return run(() async {
-      final password = input.password ?? 'SIAKAD#2026';
+      final password = input.password!;
       final created = await _client.auth.admin.createUser(
         AdminUserAttributes(
           email: input.email.toLowerCase(),
@@ -563,14 +756,17 @@ class SupabaseBackend
         'tanggal_lahir': input.tanggalLahir?.toIso8601String().split('T').first,
         'status': 'AKTIF',
       });
-      await _audit(actor.id, 'DOSEN_CREATE', 'dosen', input.nidn,
-          {'email': input.email});
+      await _audit(actor.id, 'DOSEN_CREATE', 'dosen', input.nidn, {
+        'email': input.email,
+      });
       return (await _findDosen(input.nidn))!;
     });
   }
 
   @override
-  Future<Mahasiswa> updateMahasiswa(AppUser actor, String npm, {
+  Future<Mahasiswa> updateMahasiswa(
+    AppUser actor,
+    String npm, {
     String? namaLengkap,
     String? status,
     String? idDosenWali,
@@ -584,26 +780,42 @@ class SupabaseBackend
     }
 
     await run(() async {
-      await _client.from('mahasiswa').update({
-        if (namaLengkap != null) 'nama_lengkap': namaLengkap.trim(),
-        if (status != null) 'status': status,
-        if (idDosenWali != null) 'id_dosen_wali': idDosenWali,
-      }).eq('npm', npm);
+      await _client
+          .from('mahasiswa')
+          .update({
+            if (namaLengkap != null) 'nama_lengkap': namaLengkap.trim(),
+            if (status != null) 'status': status,
+            if (idDosenWali != null) 'id_dosen_wali': idDosenWali,
+          })
+          .eq('npm', npm);
       if (telepon != null) {
-        await _client.from('user').update({'telepon': telepon.trim()}).filter(
-            'id', 'in',
-            '(SELECT id_user FROM public.mahasiswa WHERE npm = $npm)');
+        final row = await _client
+            .from('mahasiswa')
+            .select('id_user')
+            .eq('npm', npm)
+            .maybeSingle();
+        final idUser = row?['id_user'] as String?;
+        if (idUser != null) {
+          await _client
+              .from('user')
+              .update({'telepon': telepon.trim()})
+              .eq('id', idUser);
+        }
       }
-      await _audit(actor.id, 'MAHASISWA_UPDATE', 'mahasiswa', npm,
-          {if (status != null) 'status': status});
+      await _audit(actor.id, 'MAHASISWA_UPDATE', 'mahasiswa', npm, {
+        if (status != null) 'status': status,
+      });
     });
     final mhs = await _findMahasiswa(npm);
-    if (mhs == null) throw const NotFoundException('Mahasiswa tidak ditemukan.');
+    if (mhs == null)
+      throw const NotFoundException('Mahasiswa tidak ditemukan.');
     return mhs;
   }
 
   @override
-  Future<Dosen> updateDosen(AppUser actor, String nidn, {
+  Future<Dosen> updateDosen(
+    AppUser actor,
+    String nidn, {
     String? namaLengkap,
     String? status,
     String? telepon,
@@ -616,17 +828,30 @@ class SupabaseBackend
     }
 
     await run(() async {
-      await _client.from('dosen').update({
-        if (namaLengkap != null) 'nama_lengkap': namaLengkap.trim(),
-        if (status != null) 'status': status,
-      }).eq('nidn', nidn);
+      await _client
+          .from('dosen')
+          .update({
+            if (namaLengkap != null) 'nama_lengkap': namaLengkap.trim(),
+            if (status != null) 'status': status,
+          })
+          .eq('nidn', nidn);
       if (telepon != null) {
-        await _client.from('user').update({'telepon': telepon.trim()}).filter(
-            'id', 'in',
-            '(SELECT id_user FROM public.dosen WHERE nidn = $nidn)');
+        final row = await _client
+            .from('dosen')
+            .select('id_user')
+            .eq('nidn', nidn)
+            .maybeSingle();
+        final idUser = row?['id_user'] as String?;
+        if (idUser != null) {
+          await _client
+              .from('user')
+              .update({'telepon': telepon.trim()})
+              .eq('id', idUser);
+        }
       }
-      await _audit(actor.id, 'DOSEN_UPDATE', 'dosen', nidn,
-          {if (status != null) 'status': status});
+      await _audit(actor.id, 'DOSEN_UPDATE', 'dosen', nidn, {
+        if (status != null) 'status': status,
+      });
     });
     final dosen = await _findDosen(nidn);
     if (dosen == null) throw const NotFoundException('Dosen tidak ditemukan.');
@@ -666,27 +891,43 @@ class SupabaseBackend
     final rows = await _client
         .from('log_aktivitas')
         .select(
-            'id,id_user,aksi,entitas,id_entitas,metadata,alamat_ip,dibuat_pada')
+          'id,id_user,aksi,entitas,id_entitas,metadata,alamat_ip,dibuat_pada',
+        )
         .order('dibuat_pada', ascending: false)
         .order('id', ascending: false)
         .range(offset, offset + normalized.limit - 1);
     return Page(
       items: rows
-          .map((r) => AuditLog(
-                id: r['id'] as String,
-                idUser: r['id_user'] as String?,
-                aksi: r['aksi'] as String,
-                entitas: r['entitas'] as String,
-                idEntitas: r['id_entitas'] as String?,
-                metadata: (r['metadata'] as Map?)?.cast<String, Object?>(),
-                alamatIp: r['alamat_ip'] as String?,
-                dibuatPada: _parseDate(r['dibuat_pada'])!,
-              ))
+          .map(
+            (r) => AuditLog(
+              id: r['id'] as String,
+              idUser: r['id_user'] as String?,
+              aksi: r['aksi'] as String,
+              entitas: r['entitas'] as String,
+              idEntitas: r['id_entitas'] as String?,
+              metadata: (r['metadata'] as Map?)?.cast<String, Object?>(),
+              alamatIp: r['alamat_ip'] as String?,
+              dibuatPada: _parseDate(r['dibuat_pada'])!,
+            ),
+          )
           .toList(),
       total: total,
       page: normalized.page,
       limit: normalized.limit,
     );
+  }
+
+  // ================================================================== letters
+
+  @override
+  Future<Map<String, Object?>?> verifyLetter(String token) async {
+    final rows = await _client.rpc(
+      'fn_verify_letter',
+      params: {'p_token': token},
+    );
+    if (rows is! List || rows.isEmpty) return null;
+    final row = rows.first;
+    return row is Map ? row.cast<String, Object?>() : null;
   }
 
   // ================================================================== helpers
@@ -726,34 +967,56 @@ class SupabaseBackend
     return error is Exception ? error : Exception(error.toString());
   }
 
-  Future<String?> _resolveEmail(String identifier) async {
-    if (identifier.contains('@')) return identifier;
-    // email langsung di tabel user
-    final u = await _client.from('user').select('email').eq('email', identifier).maybeSingle();
-    if (u != null) return u['email'] as String?;
-    // via NPM mahasiswa
-    final m = await _client.from('mahasiswa').select('id_user').eq('npm', identifier).maybeSingle();
-    if (m != null) {
-      final usr = await _client.from('user')
-          .select('email')
-          .eq('id', m['id_user'] as String)
+  /// Email login hanya untuk ADMIN. Angka dicocokkan ke NPM mahasiswa atau
+  /// NIDN dosen di database Supabase, lalu role-nya diverifikasi.
+  Future<String?> _resolveLoginEmail(String identifier) async {
+    if (isEmailIdentifier(identifier)) {
+      final u = await _client
+          .from('user')
+          .select('id,email')
+          .eq('email', identifier)
           .maybeSingle();
-      return usr?['email'] as String?;
+      if (u == null) return null;
+      return await _emailIfRole(u['id'] as String, const {'ADMIN'});
     }
-    // via NIDN dosen
-    final d = await _client.from('dosen').select('id_user').eq('nidn', identifier).maybeSingle();
+
+    if (!isNumericIdentifier(identifier)) return null;
+
+    final m = await _client
+        .from('mahasiswa')
+        .select('id_user')
+        .eq('npm', identifier)
+        .maybeSingle();
+    if (m != null) {
+      return _emailIfRole(m['id_user'] as String, const {'MAHASISWA'});
+    }
+
+    final d = await _client
+        .from('dosen')
+        .select('id_user')
+        .eq('nidn', identifier)
+        .maybeSingle();
     if (d != null) {
-      final usr = await _client.from('user')
-          .select('email')
-          .eq('id', d['id_user'] as String)
-          .maybeSingle();
-      return usr?['email'] as String?;
+      return _emailIfRole(d['id_user'] as String, const {'DOSEN'});
     }
     return null;
   }
 
+  Future<String?> _emailIfRole(String userId, Set<String> allowed) async {
+    final roles = await _roleNamesForUser(userId)
+        .catchError((_) => const <String>[]);
+    if (!roles.any(allowed.contains)) return null;
+    final usr = await _client
+        .from('user')
+        .select('email')
+        .eq('id', userId)
+        .maybeSingle();
+    return usr?['email'] as String?;
+  }
+
   Future<AppUser> _fetchProfile(String userId) async {
-    final row = await _client.from('user')
+    final row = await _client
+        .from('user')
         .select('id,email,nama_lengkap,telepon,url_avatar,aktif')
         .eq('id', userId)
         .maybeSingle();
@@ -771,7 +1034,10 @@ class SupabaseBackend
   }
 
   Future<List<String>> _roleNamesForUser(String userId) async {
-    final roleRows = await _client.from('user_role').select('id_role').eq('id_user', userId);
+    final roleRows = await _client
+        .from('user_role')
+        .select('id_role')
+        .eq('id_user', userId);
     if (roleRows.isEmpty) return const [];
     final ids = roleRows
         .map((r) => r['id_role'])
@@ -782,22 +1048,38 @@ class SupabaseBackend
   }
 
   Future<Set<String>> _userIdsByRole(String nama) async {
-    final roleRow = await _client.from('role').select('id').eq('nama', nama).maybeSingle();
+    final roleRow = await _client
+        .from('role')
+        .select('id')
+        .eq('nama', nama)
+        .maybeSingle();
     final roleId = roleRow?['id'] as String?;
     if (roleId == null) return {};
-    final rows = await _client.from('user_role').select('id_user').eq('id_role', roleId);
+    final rows = await _client
+        .from('user_role')
+        .select('id_user')
+        .eq('id_role', roleId);
     return rows.map((r) => r['id_user'] as String).toSet();
   }
 
-  Future<Map<String, List<String>>> _roleNamesForUsers(List<String> userIds) async {
+  Future<Map<String, List<String>>> _roleNamesForUsers(
+    List<String> userIds,
+  ) async {
     if (userIds.isEmpty) return {};
     final urRows = await _client
         .from('user_role')
         .select('id_user,id_role')
         .inFilter('id_user', userIds);
     if (urRows.isEmpty) return {};
-    final roleIds = urRows.map((r) => r['id_role']).whereType<String>().toSet().toList(growable: false);
-    final roleRows = await _client.from('role').select('id,nama').inFilter('id', roleIds);
+    final roleIds = urRows
+        .map((r) => r['id_role'])
+        .whereType<String>()
+        .toSet()
+        .toList(growable: false);
+    final roleRows = await _client
+        .from('role')
+        .select('id,nama')
+        .inFilter('id', roleIds);
     final roleNameById = <String, String>{};
     for (final r in roleRows) {
       roleNameById[r['id'] as String] = r['nama'] as String;
@@ -816,17 +1098,29 @@ class SupabaseBackend
   Future<void> _replaceRoles(String userId, List<String> roles) async {
     await _client.from('user_role').delete().eq('id_user', userId);
     if (roles.isEmpty) return;
-    final roleRows = await _client.from('role').select('id').inFilter('nama', roles);
-    final rows = roleRows.map((r) => {
-      'id': _newId(),
-      'id_user': userId,
-      'id_role': r['id'] as String,
-    }).toList(growable: false);
+    final roleRows = await _client
+        .from('role')
+        .select('id')
+        .inFilter('nama', roles);
+    final rows = roleRows
+        .map(
+          (r) => {
+            'id': _newId(),
+            'id_user': userId,
+            'id_role': r['id'] as String,
+          },
+        )
+        .toList(growable: false);
     await _client.from('user_role').insert(rows);
   }
 
-  Future<void> _audit(String actorId, String aksi, String entitas,
-      String idEntitas, Map<String, Object?> metadata) async {
+  Future<void> _audit(
+    String actorId,
+    String aksi,
+    String entitas,
+    String idEntitas,
+    Map<String, Object?> metadata,
+  ) async {
     await _client.from('log_aktivitas').insert({
       'id_user': actorId,
       'aksi': aksi,
@@ -837,11 +1131,13 @@ class SupabaseBackend
   }
 
   Future<String> _generateNpm(CreateMahasiswaInput input) async {
-    final prodi = await _client.from('program_studi')
+    final prodi = await _client
+        .from('program_studi')
         .select('kode')
         .eq('id', input.idProgramStudi)
         .maybeSingle();
-    if (prodi == null) throw const ValidationException('Program studi tidak ditemukan.');
+    if (prodi == null)
+      throw const ValidationException('Program studi tidak ditemukan.');
     final kode = prodi['kode'] as String;
     final pp = RegExp(r'^[0-9]{2}$').hasMatch(kode)
         ? kode
@@ -851,52 +1147,60 @@ class SupabaseBackend
             _ => '99',
           };
     final yy = (input.tahunMasuk % 100).toString().padLeft(2, '0');
-    final prefix = '$yy''001''$pp';
+    final prefix =
+        '$yy'
+        '001'
+        '$pp';
     final result = await _client.rpc('fn_next_npm', params: {'prefix': prefix});
     return result as String;
   }
 
   Future<Mahasiswa?> _findMahasiswa(String npm) async {
-    final rows = await _client.from('mahasiswa')
+    final rows = await _client
+        .from('mahasiswa')
         .select(
-            'npm,id_user,nama_lengkap,id_program_studi,tahun_masuk,jenis_kelamin,tanggal_lahir,status,id_dosen_wali,nik,nama_ibu_kandung')
+          'npm,id_user,nama_lengkap,id_program_studi,tahun_masuk,jenis_kelamin,tanggal_lahir,status,id_dosen_wali,nik,nama_ibu_kandung',
+        )
         .eq('npm', npm);
     if (rows.isEmpty) return null;
     return _toMahasiswa(rows.first);
   }
 
   Future<Dosen?> _findDosen(String nidn) async {
-    final rows = await _client.from('dosen')
-        .select('nidn,id_user,nama_lengkap,id_program_studi,status,gelar_akademik,jenis_kelamin,tanggal_lahir')
+    final rows = await _client
+        .from('dosen')
+        .select(
+          'nidn,id_user,nama_lengkap,id_program_studi,status,gelar_akademik,jenis_kelamin,tanggal_lahir',
+        )
         .eq('nidn', nidn);
     if (rows.isEmpty) return null;
     return _toDosen(rows.first);
   }
 
   Mahasiswa _toMahasiswa(Map<String, dynamic> r) => Mahasiswa(
-        npm: r['npm'] as String,
-        idUser: r['id_user'] as String,
-        namaLengkap: r['nama_lengkap'] as String,
-        idProgramStudi: r['id_program_studi'] as String,
-        tahunMasuk: _int(r['tahun_masuk']),
-        jenisKelamin: r['jenis_kelamin'] as String,
-        status: r['status'] as String,
-        tanggalLahir: _parseDate(r['tanggal_lahir']),
-        idDosenWali: r['id_dosen_wali'] as String?,
-        nik: r['nik'] as String?,
-        namaIbuKandung: r['nama_ibu_kandung'] as String?,
-      );
+    npm: r['npm'] as String,
+    idUser: r['id_user'] as String,
+    namaLengkap: r['nama_lengkap'] as String,
+    idProgramStudi: r['id_program_studi'] as String,
+    tahunMasuk: _int(r['tahun_masuk']),
+    jenisKelamin: r['jenis_kelamin'] as String,
+    status: r['status'] as String,
+    tanggalLahir: _parseDate(r['tanggal_lahir']),
+    idDosenWali: r['id_dosen_wali'] as String?,
+    nik: r['nik'] as String?,
+    namaIbuKandung: r['nama_ibu_kandung'] as String?,
+  );
 
   Dosen _toDosen(Map<String, dynamic> r) => Dosen(
-        nidn: r['nidn'] as String,
-        idUser: r['id_user'] as String,
-        namaLengkap: r['nama_lengkap'] as String,
-        idProgramStudi: r['id_program_studi'] as String,
-        status: r['status'] as String,
-        gelarAkademik: r['gelar_akademik'] as String?,
-        jenisKelamin: r['jenis_kelamin'] as String?,
-        tanggalLahir: _parseDate(r['tanggal_lahir']),
-      );
+    nidn: r['nidn'] as String,
+    idUser: r['id_user'] as String,
+    namaLengkap: r['nama_lengkap'] as String,
+    idProgramStudi: r['id_program_studi'] as String,
+    status: r['status'] as String,
+    gelarAkademik: r['gelar_akademik'] as String?,
+    jenisKelamin: r['jenis_kelamin'] as String?,
+    tanggalLahir: _parseDate(r['tanggal_lahir']),
+  );
 
   DateTime? _parseDate(dynamic v) {
     if (v == null) return null;

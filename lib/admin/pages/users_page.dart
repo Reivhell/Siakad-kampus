@@ -126,6 +126,9 @@ class _UsersPageState extends State<UsersPage> {
     final nama = TextEditingController(text: edit?.nama ?? '');
     final email = TextEditingController(text: edit?.email ?? '');
     final telp = TextEditingController(text: edit?.telepon ?? '');
+    final password = TextEditingController(
+      text: edit == null ? AdminRules.generateTemp() : '',
+    );
     final roles = Set<UserRole>.of(edit?.roles ?? {UserRole.mahasiswa});
     final ok = await showAdminForm<bool>(
       context: context,
@@ -134,6 +137,7 @@ class _UsersPageState extends State<UsersPage> {
         nama: nama,
         email: email,
         telp: telp,
+        password: password,
         roles: roles,
         isEdit: edit != null,
       ),
@@ -173,6 +177,7 @@ class _UsersPageState extends State<UsersPage> {
           'nama_lengkap': nama.text.trim(),
           'telepon': telp.text.trim().isEmpty ? null : telp.text.trim(),
           'roles': roleNames,
+          'password': password.text,
         });
         _snack('Pengguna dibuat.');
       } else {
@@ -190,7 +195,7 @@ class _UsersPageState extends State<UsersPage> {
             return;
           }
         }
-        await client.postJson('/api/v1/users/${edit.id}', {
+        await client.patchJson('/api/v1/users/${edit.id}', {
           'nama_lengkap': nama.text.trim(),
           'telepon': telp.text.trim().isEmpty ? null : telp.text.trim(),
           'roles': roleNames,
@@ -299,7 +304,21 @@ class _UsersPageState extends State<UsersPage> {
       ),
     );
     if (yes == true) {
-      _snack('Fitur reset sandi memerlukan endpoint backend khusus.');
+      final client = AdminApiScope.clientOf(context);
+      if (client == null) {
+        _snack('Sesi API tidak tersedia.', error: true);
+        return;
+      }
+      try {
+        await client.patchJson('/api/v1/users/${u.id}', {
+          'password': temp.text,
+        });
+        if (!mounted) return;
+        _snack('Password ${u.nama} direset. Wajib diganti saat login.');
+      } on Exception catch (e) {
+        if (!mounted) return;
+        _snack(e.toString(), error: true);
+      }
     }
   }
 
@@ -567,13 +586,14 @@ class _UsersPageState extends State<UsersPage> {
 }
 
 class _UserForm extends StatefulWidget {
-  final TextEditingController nama, email, telp;
+  final TextEditingController nama, email, telp, password;
   final Set<UserRole> roles;
   final bool isEdit;
   const _UserForm({
     required this.nama,
     required this.email,
     required this.telp,
+    required this.password,
     required this.roles,
     required this.isEdit,
   });
@@ -623,7 +643,8 @@ class _UserFormState extends State<_UserForm> {
   bool get _valid =>
       widget.nama.text.trim().isNotEmpty &&
       _emailRe.hasMatch(widget.email.text.trim()) &&
-      widget.roles.isNotEmpty;
+      widget.roles.isNotEmpty &&
+      (widget.isEdit || widget.password.text.length >= 8);
 
   @override
   Widget build(BuildContext context) {
@@ -695,6 +716,27 @@ class _UserFormState extends State<_UserForm> {
             ),
           ),
         ),
+        const SizedBox(height: 8),
+        if (!widget.isEdit) ...[
+          Semantics(
+            label: 'Password awal, wajib minimal 8 karakter',
+            textField: true,
+            child: TextField(
+              controller: widget.password,
+              autocorrect: false,
+              enableSuggestions: false,
+              maxLength: 32,
+              decoration: const InputDecoration(
+                labelText: 'Password awal *',
+                helperText: 'Minimal 8 karakter. Bagikan ke pengguna.',
+                border: OutlineInputBorder(),
+                counterText: '',
+              ),
+              onChanged: (_) => _validate(),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         const SizedBox(height: 16),
         Text(
           '2. Penugasan Peran *',

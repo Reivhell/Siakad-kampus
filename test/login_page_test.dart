@@ -121,7 +121,7 @@ void main() {
     await _pumpGate(tester);
 
     expect(find.text('Masuk'), findsWidgets);
-    expect(find.text('NPM'), findsOneWidget);
+    expect(find.text('Email / NPM / NIDN'), findsOneWidget);
 
     // Toggle tampil/sembunyi sandi.
     await tester.tap(find.byTooltip('Tampilkan sandi'));
@@ -141,7 +141,7 @@ void main() {
     await tester.tap(masuk);
     await tester.pumpAndSettle();
 
-    expect(find.text('NPM harus tepat 10 digit.'), findsOneWidget);
+    expect(find.text('NPM/NIDN minimal 8 digit.'), findsOneWidget);
     expect(find.byType(AdminShell), findsNothing);
   });
 

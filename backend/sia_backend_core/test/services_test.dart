@@ -150,6 +150,9 @@ class _FakeUserRepository implements UserRepository {
   Future<List<String>> roles(AppUser actor) async => const ['ADMIN'];
 
   @override
+  Future<void> resetPassword(AppUser actor, String id, String password) async {}
+
+  @override
   Future<AppUser> update(AppUser actor, String id,
           {String? namaLengkap,
           String? telepon,

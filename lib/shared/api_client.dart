@@ -50,9 +50,8 @@ class ApiClient {
     }
     _token = token;
     final user = (data['user'] as Map?)?.cast<String, dynamic>() ?? {};
-    final npm = (user['email'] as String?) ?? identifier;
     return LoginResult(
-      npm: npm,
+      npm: identifier.trim(),
       token: token,
       user: user.cast<String, Object?>(),
     );
