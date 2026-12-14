@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../admin/admin_shell.dart';
+import '../../dosen/dosen_router.dart';
 import '../../mahasiswa/mahasiswa_router.dart';
 import '../../shared/api_client.dart';
 import '../../shared/app_session.dart';
@@ -61,7 +62,9 @@ class _RoleGateState extends State<RoleGate> {
   }
 
   Widget _shellFor(AppSession session) {
-    final label = session.displayName.isNotEmpty ? session.displayName : session.npm;
+    final label = session.displayName.isNotEmpty
+        ? session.displayName
+        : session.npm;
     final short = label.length > 18 ? '${label.substring(0, 18)}…' : label;
     switch (session.role) {
       case AppRole.admin:
@@ -72,10 +75,10 @@ class _RoleGateState extends State<RoleGate> {
           auth: widget.auth,
         );
       case AppRole.dosen:
-        return _RolePlaceholder(
-          title: 'Dasbor Dosen',
-          subtitle: 'Kelas, nilai, dan presensi menyusul di modul dosen.',
-          userLabel: session.npm,
+        return DosenRouter(
+          nidn: session.identifier,
+          nama: session.displayName,
+          apiClient: widget.apiClient,
           onLogout: _logout,
         );
       case AppRole.mahasiswa:
@@ -93,65 +96,6 @@ class _Splash extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      body: Center(
-        child: CircularProgressIndicator(),
-      ),
-    );
-  }
-}
-
-/// Layar tunggu per peran — diganti shell asli saat modulnya dibangun.
-class _RolePlaceholder extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final String userLabel;
-  final VoidCallback onLogout;
-
-  const _RolePlaceholder({
-    required this.title,
-    required this.subtitle,
-    required this.userLabel,
-    required this.onLogout,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('SIAKAD'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: CircleAvatar(child: Text(userLabel)),
-          ),
-        ],
-      ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                title,
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                subtitle,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-              const SizedBox(height: 24),
-              FilledButton.tonal(
-                onPressed: onLogout,
-                child: const Text('Keluar'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    return const Scaffold(body: Center(child: CircularProgressIndicator()));
   }
 }

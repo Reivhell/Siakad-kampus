@@ -62,8 +62,9 @@ class TokenService {
 
     final Map<String, Object?> payload;
     try {
-      payload = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))))
-          as Map<String, Object?>;
+      payload = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+      ) as Map<String, Object?>;
     } on FormatException {
       throw const UnauthorizedException('Payload token rusak.');
     }
@@ -74,14 +75,18 @@ class TokenService {
     if (sub == null || sub.isEmpty) {
       throw const UnauthorizedException('Token tanpa subjek.');
     }
-    final expiresAt = DateTime.fromMillisecondsSinceEpoch(exp * 1000, isUtc: true);
+    final expiresAt = DateTime.fromMillisecondsSinceEpoch(
+      exp * 1000,
+      isUtc: true,
+    );
     if (expiresAt.isBefore(DateTime.now().toUtc())) {
       throw const UnauthorizedException('Token kedaluwarsa.');
     }
 
-    final roles = (payload['roles'] as List<Object?>?)
-            ?.whereType<String>()
-            .toList(growable: false) ??
+    final roles =
+        (payload['roles'] as List<Object?>?)?.whereType<String>().toList(
+          growable: false,
+        ) ??
         const <String>[];
 
     return TokenClaims(

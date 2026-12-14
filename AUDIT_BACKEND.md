@@ -13,7 +13,7 @@ berbasis seed **tidak dihapus** dan dicatat di bagian akhir.
 
 | Identifier | Akun yang boleh | Sumber pencocokan |
 |---|---|---|
-| email | hanya role `ADMIN` | `public.user.email` |
+| email | role `ADMIN`, `DOSEN`, atau `MAHASISWA` | `public.user.email` |
 | NPM | hanya role `MAHASISWA` | `public.mahasiswa.npm` |
 | NIDN | hanya role `DOSEN` | `public.dosen.nidn` |
 
@@ -22,19 +22,23 @@ berbasis seed **tidak dihapus** dan dicatat di bagian akhir.
   `_emailIfRole` (`SupabaseBackend.authenticate`).
 - NPM dan NIDN sama-sama angka 10 digit. Jenis akun tidak ditebak dari panjang
   string, tetapi dari tabel asal (`mahasiswa` / `dosen`).
-- Email mahasiswa/dosen ditolak walau password benar (sesuai permintaan).
+- Email boleh dipakai semua akun yang punya role dikenal, asalkan password
+  benar. Ini mempermudah akun seed (`admin@`, `dosen@`, `mahasiswa@`) dan
+  tetap menolak email tanpa role dikenal.
 - Input non-email/non-angka ditolak di `AuthService.login` sebelum menyentuh
   database.
+- Endpoint menerima alias field `identifier`, `email`, `npm`, `nidn`, atau
+  `username` agar klien lama tetap kompatibel.
 
 Verifikasi lokal (`psql`, logika identik dengan backend):
 
 ```
-admin@kampus.ac.id + Admin#12345  → login (ADMIN)
-2510100001        + Mhs#12345     → login (MAHASISWA)
-0101010101        + Dosen#12345   → login (DOSEN)
-mahasiswa@kampus.ac.id + Mhs#12345   → DENIED
-dosen@kampus.ac.id     + Dosen#12345 → DENIED
-2510100001 + Admin#12345             → DENIED
+admin@kampus.ac.id     + Admin#12345 → login (ADMIN)
+mahasiswa@kampus.ac.id + Mhs#12345   → login (MAHASISWA)
+dosen@kampus.ac.id     + Dosen#12345 → login (DOSEN)
+2510100001             + Mhs#12345   → login (MAHASISWA)
+0101010101             + Dosen#12345 → login (DOSEN)
+2510100001             + Admin#12345 → DENIED
 ```
 
 ## Temuan yang diperbaiki

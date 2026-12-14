@@ -21,7 +21,8 @@ Future<void> _surface(WidgetTester tester, Size size) async {
   addTearDown(() => tester.view.resetPhysicalSize());
 }
 
-ApiClient _testApiClient() => ApiClient(baseUrl: 'http://test', client: _FakeHttpClient());
+ApiClient _testApiClient() =>
+    ApiClient(baseUrl: 'http://test', client: _FakeHttpClient());
 AuthService _testAuth() => AuthService(apiClient: _testApiClient());
 
 Future<void> _pumpGate(WidgetTester tester) async {
@@ -39,8 +40,10 @@ class _FakeHttpClient extends http.BaseClient {
     final body = isLogin
         ? jsonEncode({
             'access_token': 'fake-jwt-token',
-            'expires_at':
-                DateTime.now().add(const Duration(hours: 12)).toUtc().toIso8601String(),
+            'expires_at': DateTime.now()
+                .add(const Duration(hours: 12))
+                .toUtc()
+                .toIso8601String(),
             'user': {
               'id': 'user-1',
               'email': '2610010042@kampus.ac.id',
@@ -58,11 +61,7 @@ class _FakeHttpClient extends http.BaseClient {
   }
 }
 
-Future<void> _loginAs(
-  WidgetTester tester,
-  String npm,
-  String password,
-) async {
+Future<void> _loginAs(WidgetTester tester, String npm, String password) async {
   await tester.enterText(find.byType(TextFormField).at(0), npm);
   await tester.enterText(find.byType(TextFormField).at(1), password);
   final masuk = find.widgetWithText(FilledButton, 'Masuk');
@@ -73,7 +72,9 @@ Future<void> _loginAs(
   await tester.pump(const Duration(milliseconds: 900));
   await tester.pump(const Duration(milliseconds: 500)); // success beat
   await tester.pumpAndSettle();
-  await tester.pump(const Duration(milliseconds: 1500)); // penyimpanan sesi async
+  await tester.pump(
+    const Duration(milliseconds: 1500),
+  ); // penyimpanan sesi async
   await tester.pumpAndSettle();
 }
 
@@ -129,6 +130,21 @@ void main() {
     expect(find.byTooltip('Sembunyikan sandi'), findsOneWidget);
   });
 
+  testWidgets('field login memakai fill gelap dan teks terang', (tester) async {
+    await _surface(tester, const Size(390, 844));
+    await _pumpGate(tester);
+
+    final fields = tester
+        .widgetList<TextField>(find.byType(TextField))
+        .toList(growable: false);
+    expect(fields, hasLength(2));
+    for (final field in fields) {
+      expect(field.decoration?.filled, isTrue);
+      expect(field.decoration?.fillColor, AppColors.darkSurfaceElevated);
+      expect(field.style?.color, AppColors.darkTextPrimary);
+    }
+  });
+
   testWidgets('NPM invalid tampilkan error, tidak masuk shell', (tester) async {
     await _surface(tester, const Size(390, 844));
     await _pumpGate(tester);
@@ -166,7 +182,9 @@ void main() {
   testWidgets('AuthGate desktop tampil panel merek', (tester) async {
     await _surface(tester, const Size(1440, 1000));
     await tester.pumpWidget(
-      MaterialApp(home: AuthGate(apiClient: _testApiClient(), auth: _testAuth())),
+      MaterialApp(
+        home: AuthGate(apiClient: _testApiClient(), auth: _testAuth()),
+      ),
     );
     await tester.pump(const Duration(milliseconds: 800));
     await tester.pumpAndSettle();

@@ -1,3 +1,5 @@
+import 'dart:developer' as developer;
+
 import '../auth/identifier.dart';
 import '../auth/token_service.dart';
 import '../exceptions/app_exception.dart';
@@ -23,12 +25,12 @@ class AuthService {
     final id = normalizeIdentifier(identifier);
     if (id.isEmpty || password.isEmpty) {
       throw const ValidationException(
-        'Email (admin), NPM, atau NIDN dan password wajib diisi.',
+        'Email, NPM, atau NIDN dan password wajib diisi.',
       );
     }
     if (!isEmailIdentifier(id) && !isNumericIdentifier(id)) {
       throw const ValidationException(
-        'Gunakan email admin, NPM mahasiswa, atau NIDN dosen.',
+        'Gunakan email, NPM mahasiswa, atau NIDN dosen.',
       );
     }
 
@@ -40,7 +42,18 @@ class AuthService {
       throw const ForbiddenException('Akun tidak aktif.');
     }
 
-    await _repository.recordLogin(user.id, ip: ip, userAgent: userAgent);
+    try {
+      await _repository.recordLogin(user.id, ip: ip, userAgent: userAgent);
+    } on Exception catch (error, stackTrace) {
+      // Audit login bersifat best-effort: kredensial yang valid tetap boleh
+      // masuk walau tabel log sedang bermasalah.
+      developer.log(
+        'Gagal mencatat aktivitas login untuk ${user.id}',
+        name: 'siakad.auth',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
     return _tokens.issue(user);
   }
 

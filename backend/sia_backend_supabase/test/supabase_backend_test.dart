@@ -15,6 +15,7 @@ void main() {
     expect(backend, isA<MasterRepository>());
     expect(backend, isA<CivitasRepository>());
     expect(backend, isA<DashboardRepository>());
+    expect(backend, isA<DosenRepository>());
     expect(backend, isA<AuditRepository>());
   });
 

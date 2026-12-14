@@ -1,7 +1,7 @@
 /// Validasi murni form login (tanpa Flutter agar mudah diuji).
 ///
 /// Satu pintu login, tiga jenis identifier:
-///   - email  → hanya ADMIN
+///   - email  → akun ADMIN, DOSEN, atau MAHASISWA
 ///   - NPM    → 10 digit, akun MAHASISWA
 ///   - NIDN   → minimal 8 digit, akun DOSEN
 /// NIDN dan NPM sama-sama bisa 10 digit, jadi server yang menentukan jenis
@@ -17,7 +17,7 @@ String? validateIdentifier(String? v) {
     return _emailRe.hasMatch(t) ? null : 'Format email tidak valid.';
   }
   if (!_digitsRe.hasMatch(t)) {
-    return 'Gunakan email admin, NPM, atau NIDN (angka).';
+    return 'Gunakan email, NPM, atau NIDN (angka).';
   }
   if (t.length < 8) return 'NPM/NIDN minimal 8 digit.';
   return null;

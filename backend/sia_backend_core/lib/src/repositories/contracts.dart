@@ -1,6 +1,7 @@
 import '../models/app_user.dart';
 import '../models/civitas.dart';
 import '../models/dashboard.dart';
+import '../models/dosen.dart';
 import '../models/master_data.dart';
 import '../models/pagination.dart';
 
@@ -106,6 +107,19 @@ abstract interface class CivitasRepository {
 
 abstract interface class DashboardRepository {
   Future<DashboardStats> stats(AppUser actor);
+}
+
+/// Baca-saja portal dosen. Semua implementasi wajib memfilter aktor.
+abstract interface class DosenRepository {
+  Future<DosenDashboard> dashboard(AppUser actor, {String? periodeId});
+  Future<DosenKelas> kelas(AppUser actor, {String? periodeId});
+  Future<bool> ownsKelas(AppUser actor, String kelasId);
+  Future<List<PesertaKelas>> peserta(AppUser actor, String kelasId);
+  Future<List<JadwalMengajar>> jadwal(
+    AppUser actor, {
+    String? periodeId,
+    String? kelasId,
+  });
 }
 
 abstract interface class AuditRepository {

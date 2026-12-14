@@ -20,14 +20,14 @@ class AppUser {
   bool get isAdmin => roles.contains('ADMIN');
 
   Map<String, Object?> toJson() => {
-        'id': id,
-        'email': email,
-        'nama_lengkap': namaLengkap,
-        'telepon': telepon,
-        'url_avatar': urlAvatar,
-        'aktif': aktif,
-        'roles': roles,
-      };
+    'id': id,
+    'email': email,
+    'nama_lengkap': namaLengkap,
+    'telepon': telepon,
+    'url_avatar': urlAvatar,
+    'aktif': aktif,
+    'roles': roles,
+  };
 }
 
 class AuthResult {
@@ -42,8 +42,8 @@ class AuthResult {
   final AppUser user;
 
   Map<String, Object?> toJson() => {
-        'access_token': token,
-        'expires_at': expiresAt.toUtc().toIso8601String(),
-        'user': user.toJson(),
-      };
+    'access_token': token,
+    'expires_at': expiresAt.toUtc().toIso8601String(),
+    'user': user.toJson(),
+  };
 }

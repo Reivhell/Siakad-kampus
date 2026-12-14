@@ -10,14 +10,17 @@ AppServices services(RequestContext context) => context.read<AppServices>();
 Future<AppUser> requireUser(RequestContext context) async {
   final header = context.request.headers[HttpHeaders.authorizationHeader];
   if (header == null || !header.toLowerCase().startsWith('bearer ')) {
-    throw const UnauthorizedException('Header Authorization Bearer wajib diisi.');
+    throw const UnauthorizedException(
+      'Header Authorization Bearer wajib diisi.',
+    );
   }
   return services(context).auth.me(header.substring(7).trim());
 }
 
 Future<Map<String, Object?>> jsonBody(RequestContext context) async {
   final value = await context.request.json();
-  if (value is! Map) throw const ValidationException('Body harus berupa objek JSON.');
+  if (value is! Map)
+    throw const ValidationException('Body harus berupa objek JSON.');
   return value.map((key, value) => MapEntry(key.toString(), value));
 }
 
@@ -30,7 +33,8 @@ PageRequest pageRequest(RequestContext context) {
   );
 }
 
-Response ok(Object? body, {int status = 200}) => Response.json(statusCode: status, body: body);
+Response ok(Object? body, {int status = 200}) =>
+    Response.json(statusCode: status, body: body);
 
 Response error(AppException exception) {
   final status = switch (exception) {

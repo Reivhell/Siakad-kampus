@@ -26,7 +26,7 @@ class AuthService {
     await _restoreSession();
   }
 
-  /// Login dengan email (admin), NPM (mahasiswa), atau NIDN (dosen) dan kata
+  /// Login dengan email, NPM (mahasiswa), atau NIDN (dosen) dan kata
   /// sandi, lalu simpan sesi ke penyimpanan.
   Future<AppSession> login(String identifier, String password) async {
     final result = await apiClient.login(identifier, password);

@@ -12,11 +12,11 @@ class ProgramStudi {
   final String jenjang;
 
   Map<String, Object?> toJson() => {
-        'id': id,
-        'nama': nama,
-        'kode': kode,
-        'jenjang': jenjang,
-      };
+    'id': id,
+    'nama': nama,
+    'kode': kode,
+    'jenjang': jenjang,
+  };
 }
 
 class PeriodeAkademik {
@@ -39,14 +39,14 @@ class PeriodeAkademik {
   final bool aktif;
 
   Map<String, Object?> toJson() => {
-        'id': id,
-        'nama': nama,
-        'tahun_akademik': tahunAkademik,
-        'semester': semester,
-        'tanggal_mulai': tanggalMulai.toIso8601String().split('T').first,
-        'tanggal_selesai': tanggalSelesai.toIso8601String().split('T').first,
-        'aktif': aktif,
-      };
+    'id': id,
+    'nama': nama,
+    'tahun_akademik': tahunAkademik,
+    'semester': semester,
+    'tanggal_mulai': tanggalMulai.toIso8601String().split('T').first,
+    'tanggal_selesai': tanggalSelesai.toIso8601String().split('T').first,
+    'aktif': aktif,
+  };
 }
 
 class Ruangan {
@@ -65,12 +65,12 @@ class Ruangan {
   final String? gedung;
 
   Map<String, Object?> toJson() => {
-        'id': id,
-        'kode': kode,
-        'nama': nama,
-        'kapasitas': kapasitas,
-        'gedung': gedung,
-      };
+    'id': id,
+    'kode': kode,
+    'nama': nama,
+    'kapasitas': kapasitas,
+    'gedung': gedung,
+  };
 }
 
 class MataKuliah {
@@ -97,16 +97,16 @@ class MataKuliah {
   final String? deskripsi;
 
   Map<String, Object?> toJson() => {
-        'id': id,
-        'kode': kode,
-        'nama': nama,
-        'sks': sks,
-        'semester': semester,
-        'jenis': jenis,
-        'sks_teori': sksTeori,
-        'sks_praktikum': sksPraktikum,
-        'deskripsi': deskripsi,
-      };
+    'id': id,
+    'kode': kode,
+    'nama': nama,
+    'sks': sks,
+    'semester': semester,
+    'jenis': jenis,
+    'sks_teori': sksTeori,
+    'sks_praktikum': sksPraktikum,
+    'deskripsi': deskripsi,
+  };
 }
 
 class Kurikulum {
@@ -127,13 +127,13 @@ class Kurikulum {
   final int totalSksLulus;
 
   Map<String, Object?> toJson() => {
-        'id': id,
-        'id_program_studi': idProgramStudi,
-        'nama': nama,
-        'tahun': tahun,
-        'aktif': aktif,
-        'total_sks_lulus': totalSksLulus,
-      };
+    'id': id,
+    'id_program_studi': idProgramStudi,
+    'nama': nama,
+    'tahun': tahun,
+    'aktif': aktif,
+    'total_sks_lulus': totalSksLulus,
+  };
 }
 
 class MasterData {
@@ -152,10 +152,10 @@ class MasterData {
   final List<Kurikulum> kurikulum;
 
   Map<String, Object?> toJson() => {
-        'program_studi': programStudi.map((e) => e.toJson()).toList(),
-        'periode_akademik': periode.map((e) => e.toJson()).toList(),
-        'ruangan': ruangan.map((e) => e.toJson()).toList(),
-        'mata_kuliah': mataKuliah.map((e) => e.toJson()).toList(),
-        'kurikulum': kurikulum.map((e) => e.toJson()).toList(),
-      };
+    'program_studi': programStudi.map((e) => e.toJson()).toList(),
+    'periode_akademik': periode.map((e) => e.toJson()).toList(),
+    'ruangan': ruangan.map((e) => e.toJson()).toList(),
+    'mata_kuliah': mataKuliah.map((e) => e.toJson()).toList(),
+    'kurikulum': kurikulum.map((e) => e.toJson()).toList(),
+  };
 }

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:siakad_kampus/admin/models/krs_seed.dart';
 import 'package:siakad_kampus/app/theme/siakad_theme.dart';
+import 'package:siakad_kampus/features/mahasiswa/providers/mahasiswa_providers.dart';
 import 'package:siakad_kampus/mahasiswa/mahasiswa_shell.dart';
 import 'package:siakad_kampus/mahasiswa/models/mahasiswa_data.dart';
 import 'package:siakad_kampus/shared/app_session.dart';
@@ -55,14 +57,23 @@ void main() {
       addTearDown(() => tester.view.resetPhysicalSize());
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: SiakadTheme.light,
-          home: const MahasiswaShell(npm: '2410010015', nama: 'Reza Pratama'),
+        ProviderScope(
+          overrides: [
+            studentIdentifierProvider.overrideWithValue('2410010016'),
+          ],
+          child: MaterialApp(
+            theme: SiakadTheme.light,
+            home: MahasiswaShell(
+              currentPath: '/mahasiswa',
+              child: const SizedBox.shrink(),
+              onLogout: () {},
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Reza Pratama'), findsWidgets);
+      expect(find.text('Beranda'), findsWidgets);
       expect(tester.takeException(), isNull);
     });
   }
@@ -78,7 +89,7 @@ void main() {
     final auth = AuthService(apiClient: apiClient);
     auth.setSession(
       const AppSession(
-        npm: '2410010015',
+        npm: '2410010016',
         role: AppRole.mahasiswa,
         token: 'test-token',
         user: {
@@ -97,6 +108,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(MahasiswaShell), findsOneWidget);
-    expect(find.textContaining('Beranda Reza Pratama'), findsOneWidget);
+    expect(find.textContaining('Halo, Reza Pratama'), findsOneWidget);
   });
 }

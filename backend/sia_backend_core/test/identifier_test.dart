@@ -51,6 +51,33 @@ void main() {
       await service.login('2610010042', 'rahasia123');
       expect(repo.lastIdentifier, '2610010042');
     });
+
+    test('email (dosen/mahasiswa) diteruskan ke repository', () async {
+      final repo = _RecordingAuthRepository(
+        user: const AppUser(
+          id: 'dsn-1',
+          email: 'dosen@kampus.ac.id',
+          namaLengkap: 'Dosen',
+          roles: ['DOSEN'],
+        ),
+      );
+      final service = AuthService(
+        repository: repo,
+        tokens: TokenService('test-secret-0123456789-abcdefghijklmnop'),
+      );
+      final result = await service.login('  Dosen@Kampus.AC.ID ', 'rahasia123');
+      expect(repo.lastIdentifier, 'dosen@kampus.ac.id');
+      expect(result.user.roles, contains('DOSEN'));
+    });
+
+    test('kegagalan mencatat audit tidak menggagalkan login', () async {
+      final service = AuthService(
+        repository: _ThrowingAuditRepository(),
+        tokens: TokenService('test-secret-0123456789-abcdefghijklmnop'),
+      );
+      final result = await service.login('admin@kampus.ac.id', 'rahasia123');
+      expect(result.token, isNotEmpty);
+    });
   });
 }
 
@@ -74,4 +101,24 @@ class _RecordingAuthRepository implements AuthRepository {
     String? ip,
     String? userAgent,
   }) async {}
+}
+
+class _ThrowingAuditRepository implements AuthRepository {
+  @override
+  Future<AppUser?> authenticate(String identifier, String password) async {
+    return const AppUser(
+      id: 'admin-1',
+      email: 'admin@kampus.ac.id',
+      namaLengkap: 'Admin',
+      roles: ['ADMIN'],
+    );
+  }
+
+  @override
+  Future<AppUser?> findById(String id) async => null;
+
+  @override
+  Future<void> recordLogin(String userId, {String? ip, String? userAgent}) {
+    throw Exception('audit down');
+  }
 }

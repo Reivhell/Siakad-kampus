@@ -30,11 +30,19 @@ class ApiClient {
   String? get token => _token;
 
   Future<LoginResult> login(String identifier, String password) async {
-    final response = await _client.post(
-      Uri.parse('$baseUrl/api/v1/auth/login'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'identifier': identifier, 'password': password}),
-    );
+    final http.Response response;
+    try {
+      response = await _client.post(
+        Uri.parse('$baseUrl/api/v1/auth/login'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'identifier': identifier, 'password': password}),
+      );
+    } on http.ClientException catch (e) {
+      throw ApiException(
+        'Tidak dapat terhubung ke server $baseUrl. '
+        'Pastikan backend berjalan. (${e.message})',
+      );
+    }
     if (response.statusCode >= 400) {
       final error = _decode(response.body);
       throw Exception(

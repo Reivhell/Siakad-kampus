@@ -14,12 +14,12 @@ class Page<T> {
   int get totalPages => limit == 0 ? 0 : (total + limit - 1) ~/ limit;
 
   Map<String, Object?> toJson(Object? Function(T) encode) => {
-        'items': items.map(encode).toList(),
-        'total': total,
-        'page': page,
-        'limit': limit,
-        'total_pages': totalPages,
-      };
+    'items': items.map(encode).toList(),
+    'total': total,
+    'page': page,
+    'limit': limit,
+    'total_pages': totalPages,
+  };
 }
 
 class PageRequest {

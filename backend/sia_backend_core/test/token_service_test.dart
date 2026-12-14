@@ -24,9 +24,13 @@ void main() {
     final service = TokenService(secret);
     final token = service.issue(user).token;
     final parts = token.split('.');
-    final tampered = '${parts[0]}.${parts[1]}.${parts[2].substring(0, parts[2].length - 2)}xx';
+    final tampered =
+        '${parts[0]}.${parts[1]}.${parts[2].substring(0, parts[2].length - 2)}xx';
 
-    expect(() => service.verify(tampered), throwsA(isA<UnauthorizedException>()));
+    expect(
+      () => service.verify(tampered),
+      throwsA(isA<UnauthorizedException>()),
+    );
   });
 
   test('rejects a token signed with another secret', () {

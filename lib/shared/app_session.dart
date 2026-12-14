@@ -12,6 +12,12 @@ class AppSession {
     this.user = const {},
   });
 
+  /// Identitas login generik (NPM mahasiswa, NIDN dosen, email akun).
+  String get identifier => npm;
+
+  /// Alias eksplisit untuk peran dosen — backend memakai NIDN.
+  String get nidn => npm;
+
   List<String> get roles {
     final r = user['roles'];
     if (r is List) return r.whereType<String>().toList(growable: false);

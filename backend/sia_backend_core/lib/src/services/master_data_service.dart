@@ -61,7 +61,9 @@ class MasterDataService {
       throw const ValidationException('Nama periode wajib diisi.');
     }
     if (!tanggalSelesai.isAfter(tanggalMulai)) {
-      throw const ValidationException('Tanggal selesai harus setelah tanggal mulai.');
+      throw const ValidationException(
+        'Tanggal selesai harus setelah tanggal mulai.',
+      );
     }
     return _repository.savePeriode(
       actor,
@@ -77,7 +79,8 @@ class MasterDataService {
 
   Future<PeriodeAkademik> activatePeriode(AppUser actor, String id) {
     _requireAdmin(actor);
-    if (id.trim().isEmpty) throw const ValidationException('ID periode wajib diisi.');
+    if (id.trim().isEmpty)
+      throw const ValidationException('ID periode wajib diisi.');
     return _repository.activatePeriode(actor, id.trim());
   }
 

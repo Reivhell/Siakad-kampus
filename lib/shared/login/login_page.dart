@@ -440,6 +440,18 @@ class _LoginCard extends StatelessWidget {
     borderSide: BorderSide(color: AppColors.darkBorder),
   );
 
+  /// Login selalu bertema gelap, jadi field tidak boleh mewarisi
+  /// `inputDecorationTheme` terang (fill putih + teks terang = tak terlihat).
+  static const _darkField = InputDecoration(
+    filled: true,
+    fillColor: AppColors.darkSurfaceElevated,
+    hintStyle: TextStyle(color: AppColors.darkTextMuted),
+    labelStyle: TextStyle(color: AppColors.darkTextSecondary),
+    prefixIconColor: AppColors.darkTextSecondary,
+    suffixIconColor: AppColors.darkTextSecondary,
+    errorStyle: TextStyle(color: AppColors.darkDanger),
+  );
+
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
@@ -491,17 +503,23 @@ class _LoginCard extends StatelessWidget {
                 controller: npm,
                 validator: validateIdentifier,
                 keyboardType: TextInputType.emailAddress,
+                textCapitalization: TextCapitalization.none,
+                autocorrect: false,
+                enableSuggestions: false,
                 maxLength: 100,
                 style: AppTypography.identifier(15)
                     .copyWith(color: AppColors.darkTextPrimary),
-                decoration: const InputDecoration(
+                cursorColor: AppColors.darkGold,
+                decoration: _darkField.copyWith(
                   labelText: 'Email / NPM / NIDN',
                   hintText: 'admin@kampus.ac.id • 2610010042 • 0012345678',
-                  floatingLabelStyle: TextStyle(color: AppColors.darkGold),
-                  prefixIcon: Icon(Icons.badge_outlined),
+                  floatingLabelStyle: const TextStyle(
+                    color: AppColors.darkGold,
+                  ),
+                  prefixIcon: const Icon(Icons.badge_outlined),
                   border: _fieldBorder,
                   enabledBorder: _fieldBorder,
-                  focusedBorder: OutlineInputBorder(
+                  focusedBorder: const OutlineInputBorder(
                     borderRadius: BorderRadius.all(Radius.circular(12)),
                     borderSide: BorderSide(
                       color: AppColors.darkGold,
@@ -509,7 +527,7 @@ class _LoginCard extends StatelessWidget {
                     ),
                   ),
                   counterText: '',
-                  contentPadding: EdgeInsets.symmetric(
+                  contentPadding: const EdgeInsets.symmetric(
                     horizontal: 16,
                     vertical: 16,
                   ),
@@ -522,7 +540,8 @@ class _LoginCard extends StatelessWidget {
                 validator: (v) => validateLoginPassword(v ?? ''),
                 obscureText: obscure,
                 style: const TextStyle(color: AppColors.darkTextPrimary),
-                decoration: InputDecoration(
+                cursorColor: AppColors.darkGold,
+                decoration: _darkField.copyWith(
                   labelText: 'Kata sandi',
                   floatingLabelStyle: const TextStyle(
                     color: AppColors.darkGold,

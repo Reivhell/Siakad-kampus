@@ -10,6 +10,7 @@ class PostgresBackend
         MasterRepository,
         CivitasRepository,
         DashboardRepository,
+        DosenRepository,
         AuditRepository,
         LetterRepository {
   PostgresBackend(String url, {int maxConnections = 10}) {
@@ -58,9 +59,9 @@ class PostgresBackend
         WHERE au.encrypted_password = crypt(@password, au.encrypted_password)
         GROUP BY u.id, u.email, u.nama_lengkap, u.telepon, u.url_avatar, u.aktif
         HAVING
-          -- Email hanya untuk ADMIN.
+          -- Email boleh dipakai semua akun yang punya peran dikenal.
           (lower(u.email) = @identifier
-              AND COALESCE(bool_or(r.nama = 'ADMIN'), false))
+              AND COALESCE(bool_or(r.nama IN ('ADMIN', 'DOSEN', 'MAHASISWA')), false))
           -- Angka dicocokkan ke NPM mahasiswa atau NIDN dosen, bukan ditebak.
           OR (EXISTS (SELECT 1 FROM public.mahasiswa m
                       WHERE m.id_user = u.id AND m.npm = @identifier)
@@ -914,6 +915,284 @@ class PostgresBackend
     return result.isEmpty ? null : result.first.toColumnMap();
   }
 
+  // ---------------------------------------------------------------- dosen
+
+  @override
+  Future<DosenDashboard> dashboard(AppUser actor, {String? periodeId}) {
+    return _asUser(actor, (tx) async {
+      final periode = await _dosenPeriode(tx, periodeId);
+      final nidn = await _currentNidn(tx);
+      if (nidn == null) {
+        return DosenDashboard(
+          periode: periode,
+          kelas: const [],
+          jadwal: const [],
+          totalSks: 0,
+          totalPesertaAktif: 0,
+          kelasBelumFinal: 0,
+        );
+      }
+      final profil = await _dosenProfile(tx, nidn);
+      final kelas = await _dosenKelasRows(tx, nidn, periode.id);
+      final jadwal = await _dosenJadwalRows(tx, nidn, periode.id, null);
+      return DosenDashboard(
+        profil: profil,
+        periode: periode,
+        kelas: kelas,
+        jadwal: jadwal,
+        totalSks: kelas.fold(0, (sum, k) => sum + k.sks),
+        totalPesertaAktif: kelas.fold(0, (sum, k) => sum + k.pesertaAktif),
+        kelasBelumFinal: kelas.where((k) => k.nilaiStatus != 'FINAL').length,
+      );
+    });
+  }
+
+  @override
+  Future<DosenKelas> kelas(AppUser actor, {String? periodeId}) {
+    return _asUser(actor, (tx) async {
+      final periode = await _dosenPeriode(tx, periodeId);
+      final nidn = await _currentNidn(tx);
+      final items = nidn == null
+          ? const <KelasAmpuan>[]
+          : await _dosenKelasRows(tx, nidn, periode.id);
+      return DosenKelas(periode: periode, items: items);
+    });
+  }
+
+  @override
+  Future<bool> ownsKelas(AppUser actor, String kelasId) {
+    return _asUser(actor, (tx) async {
+      final nidn = await _currentNidn(tx);
+      if (nidn == null) return false;
+      final rows = await tx.execute(
+        Sql.named('''
+          SELECT 1 FROM public.kelas_dosen
+          WHERE id_kelas = @kelas::uuid AND id_dosen = @nidn
+          LIMIT 1
+        '''),
+        parameters: {'kelas': kelasId, 'nidn': nidn},
+      );
+      return rows.isNotEmpty;
+    });
+  }
+
+  @override
+  Future<List<PesertaKelas>> peserta(AppUser actor, String kelasId) {
+    return _asUser(actor, (tx) async {
+      final nidn = await _currentNidn(tx);
+      if (nidn == null) return const [];
+      final rows = await tx.execute(
+        Sql.named('''
+          SELECT m.npm, m.nama_lengkap, ps.nama, k.status
+          FROM public.krs k
+          JOIN public.mahasiswa m ON m.npm = k.id_mahasiswa
+          JOIN public.program_studi ps ON ps.id = m.id_program_studi
+          WHERE k.id_kelas = @kelas::uuid
+            AND k.status = 'AKTIF'
+            AND EXISTS (
+              SELECT 1 FROM public.kelas_dosen kd
+              WHERE kd.id_kelas = k.id_kelas AND kd.id_dosen = @nidn
+            )
+          ORDER BY m.nama_lengkap
+        '''),
+        parameters: {'kelas': kelasId, 'nidn': nidn},
+      );
+      return rows
+          .map(
+            (r) => PesertaKelas(
+              npm: r[0]! as String,
+              namaLengkap: r[1]! as String,
+              prodi: r[2]! as String,
+              statusKrs: r[3]! as String,
+            ),
+          )
+          .toList();
+    });
+  }
+
+  @override
+  Future<List<JadwalMengajar>> jadwal(
+    AppUser actor, {
+    String? periodeId,
+    String? kelasId,
+  }) {
+    return _asUser(actor, (tx) async {
+      final nidn = await _currentNidn(tx);
+      if (nidn == null) return const [];
+      // Jadwal per kelas tidak dibatasi periode aktif, agar kelas dari
+      // periode lain tetap menampilkan jadwalnya.
+      final periode = periodeId == null && kelasId == null
+          ? await _dosenPeriode(tx, null)
+          : null;
+      return _dosenJadwalRows(tx, nidn, periodeId ?? periode?.id, kelasId);
+    });
+  }
+
+  Future<PeriodeAkademik> _dosenPeriode(TxSession tx, String? periodeId) async {
+    final rows = await tx.execute(
+      Sql.named('''
+        SELECT id, nama, tahun_akademik, semester, tanggal_mulai,
+               tanggal_selesai, aktif
+        FROM public.periode_akademik
+        WHERE (@id::uuid IS NOT NULL AND id = @id::uuid)
+           OR (@id::uuid IS NULL AND aktif)
+        ORDER BY aktif DESC, tanggal_mulai DESC
+        LIMIT 1
+      '''),
+      parameters: {'id': periodeId},
+    );
+    if (rows.isEmpty) {
+      throw const NotFoundException('Periode akademik tidak ditemukan.');
+    }
+    final r = rows.first;
+    return PeriodeAkademik(
+      id: r[0]! as String,
+      nama: r[1]! as String,
+      tahunAkademik: r[2]! as String,
+      semester: r[3]! as String,
+      tanggalMulai: r[4]! as DateTime,
+      tanggalSelesai: r[5]! as DateTime,
+      aktif: r[6]! as bool,
+    );
+  }
+
+  Future<String?> _currentNidn(TxSession tx) async {
+    final rows = await tx.execute('SELECT public.fn_current_dosen_nidn()');
+    return rows.isEmpty ? null : rows.first[0] as String?;
+  }
+
+  Future<DosenProfile?> _dosenProfile(TxSession tx, String nidn) async {
+    final rows = await tx.execute(
+      Sql.named('''
+        SELECT d.nidn, d.nama_lengkap, d.gelar_akademik, d.id_program_studi,
+               ps.nama, d.status
+        FROM public.dosen d
+        JOIN public.program_studi ps ON ps.id = d.id_program_studi
+        WHERE d.nidn = @nidn
+      '''),
+      parameters: {'nidn': nidn},
+    );
+    if (rows.isEmpty) return null;
+    final r = rows.first;
+    return DosenProfile(
+      nidn: r[0]! as String,
+      namaLengkap: r[1]! as String,
+      gelarAkademik: r[2] as String?,
+      idProgramStudi: r[3]! as String,
+      prodi: r[4]! as String,
+      status: r[5]! as String,
+    );
+  }
+
+  Future<List<KelasAmpuan>> _dosenKelasRows(
+    TxSession tx,
+    String nidn,
+    String periodeId,
+  ) async {
+    final rows = await tx.execute(
+      Sql.named('''
+        SELECT kl.id, kl.kode, kl.kapasitas, kl.jumlah_terdaftar,
+               mk.id, mk.kode, mk.nama, mk.sks, kd.pengampu_utama,
+               (SELECT count(*) FROM public.krs k
+                  WHERE k.id_kelas = kl.id AND k.status = 'AKTIF'),
+               (SELECT count(*) FROM public.krs k
+                  WHERE k.id_kelas = kl.id AND k.status = 'DRAFT'),
+               (SELECT count(*) FROM public.krs k
+                  WHERE k.id_kelas = kl.id AND k.status = 'MENUNGGU_APPROVAL'),
+               (SELECT count(DISTINCT p.pertemuan_ke)
+                  FROM public.presensi p WHERE p.id_kelas = kl.id),
+               COALESCE(ns.status, 'KOSONG'),
+               COALESCE(ns.peserta, 0),
+               COALESCE(ns.terisi, 0)
+        FROM public.kelas kl
+        JOIN public.kelas_dosen kd
+          ON kd.id_kelas = kl.id AND kd.id_dosen = @nidn
+        JOIN public.mata_kuliah mk ON mk.id = kl.id_mata_kuliah
+        LEFT JOIN LATERAL (
+          SELECT CASE
+                   WHEN count(*) FILTER (WHERE k2.status = 'AKTIF') = 0
+                     THEN 'KOSONG'
+                   WHEN bool_and(n.sudah_final) THEN 'FINAL'
+                   ELSE 'DRAFT'
+                 END AS status,
+                 count(DISTINCT k2.id)
+                   FILTER (WHERE k2.status = 'AKTIF') AS peserta,
+                 count(n.id)
+                   FILTER (WHERE n.id IS NOT NULL AND k2.status = 'AKTIF')
+                   AS terisi
+          FROM public.krs k2
+          LEFT JOIN public.nilai n ON n.id_krs = k2.id
+          WHERE k2.id_kelas = kl.id
+        ) ns ON true
+        WHERE kl.id_periode_akademik = @periode::uuid
+        ORDER BY kl.kode
+      '''),
+      parameters: {'nidn': nidn, 'periode': periodeId},
+    );
+    return rows
+        .map(
+          (r) => KelasAmpuan(
+            id: r[0]! as String,
+            kode: r[1]! as String,
+            kapasitas: _int(r[2]),
+            terdaftar: _int(r[3]),
+            idMataKuliah: r[4]! as String,
+            kodeMk: r[5]! as String,
+            namaMk: r[6]! as String,
+            sks: _int(r[7]),
+            pengampuUtama: r[8]! as bool,
+            pesertaAktif: _int(r[9]),
+            krsDraft: _int(r[10]),
+            krsMenunggu: _int(r[11]),
+            pertemuan: _int(r[12]),
+            nilaiStatus: r[13]! as String,
+            nilaiPeserta: _int(r[14]),
+            nilaiTerisi: _int(r[15]),
+          ),
+        )
+        .toList();
+  }
+
+  Future<List<JadwalMengajar>> _dosenJadwalRows(
+    TxSession tx,
+    String nidn,
+    String? periodeId,
+    String? kelasId,
+  ) async {
+    final rows = await tx.execute(
+      Sql.named('''
+        SELECT j.id, j.hari, j.jam_mulai, j.jam_selesai,
+               r.nama, r.kode, kl.id, kl.kode, mk.nama
+        FROM public.jadwal_kelas j
+        JOIN public.kelas kl ON kl.id = j.id_kelas
+        JOIN public.kelas_dosen kd
+          ON kd.id_kelas = kl.id AND kd.id_dosen = @nidn
+        JOIN public.mata_kuliah mk ON mk.id = kl.id_mata_kuliah
+        LEFT JOIN public.ruangan r ON r.id = j.id_ruangan
+        WHERE (@periode::uuid IS NULL
+               OR kl.id_periode_akademik = @periode::uuid)
+          AND (@kelas::uuid IS NULL OR kl.id = @kelas::uuid)
+        ORDER BY j.hari, j.jam_mulai
+      '''),
+      parameters: {'nidn': nidn, 'periode': periodeId, 'kelas': kelasId},
+    );
+    return rows
+        .map(
+          (r) => JadwalMengajar(
+            id: r[0]! as String,
+            hari: _int(r[1]),
+            jamMulai: _time(r[2]),
+            jamSelesai: _time(r[3]),
+            ruang: r[4] as String?,
+            kodeRuang: r[5] as String?,
+            kelasId: r[6]! as String,
+            kelasKode: r[7]! as String,
+            namaMk: r[8]! as String,
+          ),
+        )
+        .toList();
+  }
+
   // --------------------------------------------------------------- helpers
 
   Future<T> _asUser<T>(AppUser actor, Future<T> Function(TxSession tx) fn) {
@@ -1056,6 +1335,18 @@ class PostgresBackend
   );
 
   static int _int(Object? value) => (value as num?)?.toInt() ?? 0;
+
+  static String _time(Object? value) {
+    if (value is Time) {
+      return '${value.hour.toString().padLeft(2, '0')}:'
+          '${value.minute.toString().padLeft(2, '0')}';
+    }
+    final text = value?.toString() ?? '';
+    final match = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(text);
+    return match == null
+        ? text
+        : '${match.group(1)!.padLeft(2, '0')}:${match.group(2)}';
+  }
 
   static Exception _mapError(ServerException e) {
     if (e.code == '23505') return const ConflictException('Data sudah ada.');

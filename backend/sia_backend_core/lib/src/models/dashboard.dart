@@ -18,14 +18,14 @@ class DashboardStats {
   final int aktivitasHariIni;
 
   Map<String, Object?> toJson() => {
-        'mahasiswa_aktif': mahasiswaAktif,
-        'dosen_aktif': dosenAktif,
-        'program_studi': programStudi,
-        'krs_aktif': krsAktif,
-        'krs_menunggu': krsMenunggu,
-        'surat_menunggu': suratMenunggu,
-        'aktivitas_hari_ini': aktivitasHariIni,
-      };
+    'mahasiswa_aktif': mahasiswaAktif,
+    'dosen_aktif': dosenAktif,
+    'program_studi': programStudi,
+    'krs_aktif': krsAktif,
+    'krs_menunggu': krsMenunggu,
+    'surat_menunggu': suratMenunggu,
+    'aktivitas_hari_ini': aktivitasHariIni,
+  };
 }
 
 class AuditLog {
@@ -50,13 +50,13 @@ class AuditLog {
   final String? alamatIp;
 
   Map<String, Object?> toJson() => {
-        'id': id,
-        'id_user': idUser,
-        'aksi': aksi,
-        'entitas': entitas,
-        'id_entitas': idEntitas,
-        'metadata': metadata,
-        'alamat_ip': alamatIp,
-        'dibuat_pada': dibuatPada.toUtc().toIso8601String(),
-      };
+    'id': id,
+    'id_user': idUser,
+    'aksi': aksi,
+    'entitas': entitas,
+    'id_entitas': idEntitas,
+    'metadata': metadata,
+    'alamat_ip': alamatIp,
+    'dibuat_pada': dibuatPada.toUtc().toIso8601String(),
+  };
 }

@@ -22,10 +22,7 @@ void main() {
         tokens: TokenService('test-secret-0123456789-abcdefghijklmnop'),
       );
 
-      expect(
-        () => service.login('', ''),
-        throwsA(isA<ValidationException>()),
-      );
+      expect(() => service.login('', ''), throwsA(isA<ValidationException>()));
     });
 
     test('rejects unknown credentials', () async {
@@ -126,25 +123,33 @@ class _FakeAuthRepository implements AuthRepository {
   Future<AppUser?> findById(String id) async => user;
 
   @override
-  Future<void> recordLogin(String userId, {String? ip, String? userAgent}) async {}
+  Future<void> recordLogin(
+    String userId, {
+    String? ip,
+    String? userAgent,
+  }) async {}
 }
 
 class _FakeUserRepository implements UserRepository {
   @override
-  Future<AppUser> create(AppUser actor,
-          {required String email,
-          required String namaLengkap,
-          required List<String> roles,
-          String? telepon,
-          String? password}) async =>
-      throw UnimplementedError();
+  Future<AppUser> create(
+    AppUser actor, {
+    required String email,
+    required String namaLengkap,
+    required List<String> roles,
+    String? telepon,
+    String? password,
+  }) async => throw UnimplementedError();
 
   @override
   Future<AppUser?> findById(String id) async => null;
 
   @override
-  Future<Page<AppUser>> list(AppUser actor, PageRequest request, {String? role}) async =>
-      const Page(items: [], total: 0, page: 1, limit: 20);
+  Future<Page<AppUser>> list(
+    AppUser actor,
+    PageRequest request, {
+    String? role,
+  }) async => const Page(items: [], total: 0, page: 1, limit: 20);
 
   @override
   Future<List<String>> roles(AppUser actor) async => const ['ADMIN'];
@@ -153,46 +158,61 @@ class _FakeUserRepository implements UserRepository {
   Future<void> resetPassword(AppUser actor, String id, String password) async {}
 
   @override
-  Future<AppUser> update(AppUser actor, String id,
-          {String? namaLengkap,
-          String? telepon,
-          String? urlAvatar,
-          bool? aktif,
-          List<String>? roles}) async =>
-      throw UnimplementedError();
+  Future<AppUser> update(
+    AppUser actor,
+    String id, {
+    String? namaLengkap,
+    String? telepon,
+    String? urlAvatar,
+    bool? aktif,
+    List<String>? roles,
+  }) async => throw UnimplementedError();
 }
 
 class _FakeCivitasRepository implements CivitasRepository {
   @override
-  Future<Mahasiswa> createMahasiswa(AppUser actor, CreateMahasiswaInput input) async =>
-      throw UnimplementedError();
+  Future<Mahasiswa> createMahasiswa(
+    AppUser actor,
+    CreateMahasiswaInput input,
+  ) async => throw UnimplementedError();
 
   @override
   Future<Dosen> createDosen(AppUser actor, CreateDosenInput input) async =>
       throw UnimplementedError();
 
   @override
-  Future<Page<Dosen>> listDosen(AppUser actor, PageRequest request, {String? status}) async =>
-      const Page(items: [], total: 0, page: 1, limit: 20);
+  Future<Page<Dosen>> listDosen(
+    AppUser actor,
+    PageRequest request, {
+    String? status,
+  }) async => const Page(items: [], total: 0, page: 1, limit: 20);
 
   @override
-  Future<Page<Mahasiswa>> listMahasiswa(AppUser actor, PageRequest request,
-          {String? status}) async =>
-      const Page(items: [], total: 0, page: 1, limit: 20);
+  Future<Page<Mahasiswa>> listMahasiswa(
+    AppUser actor,
+    PageRequest request, {
+    String? status,
+  }) async => const Page(items: [], total: 0, page: 1, limit: 20);
 
   @override
   Future<String> nextNpm(AppUser actor, String prefix) async => '${prefix}000';
 
   @override
-  Future<Dosen> updateDosen(AppUser actor, String nidn,
-          {String? namaLengkap, String? status, String? telepon}) async =>
-      throw UnimplementedError();
+  Future<Dosen> updateDosen(
+    AppUser actor,
+    String nidn, {
+    String? namaLengkap,
+    String? status,
+    String? telepon,
+  }) async => throw UnimplementedError();
 
   @override
-  Future<Mahasiswa> updateMahasiswa(AppUser actor, String npm,
-          {String? namaLengkap,
-          String? status,
-          String? idDosenWali,
-          String? telepon}) async =>
-      throw UnimplementedError();
+  Future<Mahasiswa> updateMahasiswa(
+    AppUser actor,
+    String npm, {
+    String? namaLengkap,
+    String? status,
+    String? idDosenWali,
+    String? telepon,
+  }) async => throw UnimplementedError();
 }

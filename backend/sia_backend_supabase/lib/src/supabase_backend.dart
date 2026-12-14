@@ -3,11 +3,11 @@ import 'package:sia_backend_core/sia_backend_core.dart';
 import 'package:uuid/uuid.dart';
 
 /// Implementasi [AuthRepository], [UserRepository], [MasterRepository],
-/// [CivitasRepository], [DashboardRepository], [AuditRepository], dan
-/// [LetterRepository] melalui Supabase (PostgREST + GoTrue Auth) dengan kunci
-/// service role sehingga operasi backend melewati RLS — ekuivalen
-/// [PostgresBackend] tapi melalui Supabase client daripada `package:postgres`
-/// mentah.
+/// [CivitasRepository], [DashboardRepository], [DosenRepository],
+/// [AuditRepository], dan [LetterRepository] melalui Supabase (PostgREST +
+/// GoTrue Auth) dengan kunci service role sehingga operasi backend melewati
+/// RLS — ekuivalen [PostgresBackend] tapi melalui Supabase client daripada
+/// `package:postgres` mentah.
 ///
 /// Variabel lingkungan yang dibutuhkan:
 ///   - SUPABASE_URL
@@ -19,6 +19,7 @@ class SupabaseBackend
         MasterRepository,
         CivitasRepository,
         DashboardRepository,
+        DosenRepository,
         AuditRepository,
         LetterRepository {
   SupabaseBackend({String? url, String? serviceRoleKey}) {
@@ -930,6 +931,354 @@ class SupabaseBackend
     return row is Map ? row.cast<String, Object?>() : null;
   }
 
+  // ==================================================================== dosen
+
+  @override
+  Future<DosenDashboard> dashboard(AppUser actor, {String? periodeId}) {
+    return run(() async {
+      final periode = await _dosenPeriode(periodeId);
+      final nidn = await _nidn(actor);
+      if (nidn == null) {
+        return DosenDashboard(
+          periode: periode,
+          kelas: const [],
+          jadwal: const [],
+          totalSks: 0,
+          totalPesertaAktif: 0,
+          kelasBelumFinal: 0,
+        );
+      }
+      final profil = await _dosenProfile(nidn);
+      final kelas = await _dosenKelasRows(nidn, periode.id);
+      final jadwal = await _dosenJadwalRows(nidn, periode.id, null);
+      return DosenDashboard(
+        profil: profil,
+        periode: periode,
+        kelas: kelas,
+        jadwal: jadwal,
+        totalSks: kelas.fold(0, (sum, k) => sum + k.sks),
+        totalPesertaAktif: kelas.fold(0, (sum, k) => sum + k.pesertaAktif),
+        kelasBelumFinal: kelas.where((k) => k.nilaiStatus != 'FINAL').length,
+      );
+    });
+  }
+
+  @override
+  Future<DosenKelas> kelas(AppUser actor, {String? periodeId}) {
+    return run(() async {
+      final periode = await _dosenPeriode(periodeId);
+      final nidn = await _nidn(actor);
+      final items = nidn == null
+          ? const <KelasAmpuan>[]
+          : await _dosenKelasRows(nidn, periode.id);
+      return DosenKelas(periode: periode, items: items);
+    });
+  }
+
+  @override
+  Future<bool> ownsKelas(AppUser actor, String kelasId) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) return false;
+      final rows = await _client
+          .from('kelas_dosen')
+          .select('id_kelas')
+          .eq('id_dosen', nidn)
+          .eq('id_kelas', kelasId)
+          .limit(1);
+      return rows.isNotEmpty;
+    });
+  }
+
+  @override
+  Future<List<PesertaKelas>> peserta(AppUser actor, String kelasId) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) return const [];
+      final owned = await _client
+          .from('kelas_dosen')
+          .select('id_kelas')
+          .eq('id_dosen', nidn)
+          .eq('id_kelas', kelasId)
+          .limit(1);
+      if (owned.isEmpty) return const [];
+
+      final krsRows = await _client
+          .from('krs')
+          .select('id_mahasiswa,status')
+          .eq('id_kelas', kelasId)
+          .eq('status', 'AKTIF');
+      if (krsRows.isEmpty) return const [];
+
+      final statusByNpm = {
+        for (final r in krsRows)
+          r['id_mahasiswa'] as String: r['status'] as String,
+      };
+      final npms = statusByNpm.keys.toList();
+      final mhsRows = await _client
+          .from('mahasiswa')
+          .select('npm,nama_lengkap,id_program_studi')
+          .inFilter('npm', npms);
+      if (mhsRows.isEmpty) return const [];
+
+      final prodiIds = mhsRows
+          .map((r) => r['id_program_studi'] as String)
+          .toSet()
+          .toList();
+      final prodiRows = await _client
+          .from('program_studi')
+          .select('id,nama')
+          .inFilter('id', prodiIds);
+      final prodiById = {
+        for (final r in prodiRows) r['id'] as String: r['nama'] as String,
+      };
+
+      final items = mhsRows
+          .map(
+            (r) => PesertaKelas(
+              npm: r['npm'] as String,
+              namaLengkap: r['nama_lengkap'] as String,
+              prodi: prodiById[r['id_program_studi']] ?? '-',
+              statusKrs: statusByNpm[r['npm']] ?? 'AKTIF',
+            ),
+          )
+          .toList();
+      items.sort((a, b) => a.namaLengkap.compareTo(b.namaLengkap));
+      return items;
+    });
+  }
+
+  @override
+  Future<List<JadwalMengajar>> jadwal(
+    AppUser actor, {
+    String? periodeId,
+    String? kelasId,
+  }) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) return const [];
+      final periode = periodeId == null && kelasId == null
+          ? await _dosenPeriode(null)
+          : null;
+      return _dosenJadwalRows(nidn, periodeId ?? periode?.id, kelasId);
+    });
+  }
+
+  Future<PeriodeAkademik> _dosenPeriode(String? periodeId) async {
+    var query = _client
+        .from('periode_akademik')
+        .select(
+          'id,nama,tahun_akademik,semester,tanggal_mulai,tanggal_selesai,aktif',
+        );
+    query = periodeId == null
+        ? query.eq('aktif', true)
+        : query.eq('id', periodeId);
+    final rows = await query
+        .order('aktif', ascending: false)
+        .order('tanggal_mulai', ascending: false)
+        .limit(1);
+    if (rows.isEmpty) {
+      throw const NotFoundException('Periode akademik tidak ditemukan.');
+    }
+    final r = rows.first;
+    return PeriodeAkademik(
+      id: r['id'] as String,
+      nama: r['nama'] as String,
+      tahunAkademik: r['tahun_akademik'] as String,
+      semester: r['semester'] as String,
+      tanggalMulai: _parseDate(r['tanggal_mulai'])!,
+      tanggalSelesai: _parseDate(r['tanggal_selesai'])!,
+      aktif: r['aktif'] == true,
+    );
+  }
+
+  Future<String?> _nidn(AppUser actor) async {
+    final row = await _client
+        .from('dosen')
+        .select('nidn')
+        .eq('id_user', actor.id)
+        .maybeSingle();
+    return row?['nidn'] as String?;
+  }
+
+  Future<DosenProfile?> _dosenProfile(String nidn) async {
+    final d = await _client
+        .from('dosen')
+        .select('nidn,nama_lengkap,gelar_akademik,id_program_studi,status')
+        .eq('nidn', nidn)
+        .maybeSingle();
+    if (d == null) return null;
+    final prodi = await _client
+        .from('program_studi')
+        .select('nama')
+        .eq('id', d['id_program_studi'] as String)
+        .maybeSingle();
+    return DosenProfile(
+      nidn: d['nidn'] as String,
+      namaLengkap: d['nama_lengkap'] as String,
+      gelarAkademik: d['gelar_akademik'] as String?,
+      idProgramStudi: d['id_program_studi'] as String,
+      prodi: prodi?['nama'] as String? ?? '-',
+      status: d['status'] as String,
+    );
+  }
+
+  Future<List<KelasAmpuan>> _dosenKelasRows(
+    String nidn,
+    String periodeId,
+  ) async {
+    final kdRows = await _client
+        .from('kelas_dosen')
+        .select('id_kelas,pengampu_utama')
+        .eq('id_dosen', nidn);
+    if (kdRows.isEmpty) return const [];
+
+    final pengampu = {
+      for (final r in kdRows)
+        r['id_kelas'] as String: r['pengampu_utama'] == true,
+    };
+    final ids = pengampu.keys.toList();
+
+    final kelasRows = await _client
+        .from('kelas')
+        .select(
+          'id,kode,kapasitas,jumlah_terdaftar,'
+          'mata_kuliah(id,kode,nama,sks)',
+        )
+        .inFilter('id', ids)
+        .eq('id_periode_akademik', periodeId)
+        .order('kode');
+    if (kelasRows.isEmpty) return const [];
+
+    final kelasIds = kelasRows.map((r) => r['id'] as String).toList();
+    final krsRows = await _client
+        .from('krs')
+        .select('id,id_kelas,status')
+        .inFilter('id_kelas', kelasIds);
+    final presensiRows = await _client
+        .from('presensi')
+        .select('id_kelas,pertemuan_ke')
+        .inFilter('id_kelas', kelasIds);
+
+    final krsIds = krsRows.map((r) => r['id'] as String).toList();
+    final nilaiRows = krsIds.isEmpty
+        ? const <Map<String, dynamic>>[]
+        : await _client
+              .from('nilai')
+              .select('id_krs,sudah_final')
+              .inFilter('id_krs', krsIds);
+
+    final aktif = <String, int>{};
+    final draft = <String, int>{};
+    final menunggu = <String, int>{};
+    final activeKrs = <String, List<String>>{};
+    for (final r in krsRows) {
+      final idKelas = r['id_kelas'] as String;
+      switch (r['status']) {
+        case 'AKTIF':
+          aktif[idKelas] = (aktif[idKelas] ?? 0) + 1;
+          activeKrs.putIfAbsent(idKelas, () => []).add(r['id'] as String);
+        case 'DRAFT':
+          draft[idKelas] = (draft[idKelas] ?? 0) + 1;
+        case 'MENUNGGU_APPROVAL':
+          menunggu[idKelas] = (menunggu[idKelas] ?? 0) + 1;
+      }
+    }
+
+    final finalByKrs = {
+      for (final r in nilaiRows)
+        r['id_krs'] as String: r['sudah_final'] == true,
+    };
+    final pertemuan = <String, Set<int>>{};
+    for (final r in presensiRows) {
+      pertemuan
+          .putIfAbsent(r['id_kelas'] as String, () => <int>{})
+          .add(_int(r['pertemuan_ke']));
+    }
+
+    return kelasRows.map((r) {
+      final id = r['id'] as String;
+      final mk = _embedded(r['mata_kuliah']);
+      final active = activeKrs[id] ?? const <String>[];
+      final status = active.isEmpty
+          ? 'KOSONG'
+          : active.every((krs) => finalByKrs[krs] == true)
+          ? 'FINAL'
+          : 'DRAFT';
+      return KelasAmpuan(
+        id: id,
+        kode: r['kode'] as String,
+        idMataKuliah: mk?['id'] as String? ?? '',
+        kodeMk: mk?['kode'] as String? ?? '',
+        namaMk: mk?['nama'] as String? ?? '-',
+        sks: _int(mk?['sks']),
+        kapasitas: _int(r['kapasitas']),
+        terdaftar: _int(r['jumlah_terdaftar']),
+        pesertaAktif: aktif[id] ?? 0,
+        krsDraft: draft[id] ?? 0,
+        krsMenunggu: menunggu[id] ?? 0,
+        pengampuUtama: pengampu[id] ?? false,
+        pertemuan: pertemuan[id]?.length ?? 0,
+        nilaiStatus: status,
+        nilaiPeserta: active.length,
+        nilaiTerisi: active.where(finalByKrs.containsKey).length,
+      );
+    }).toList();
+  }
+
+  Future<List<JadwalMengajar>> _dosenJadwalRows(
+    String nidn,
+    String? periodeId,
+    String? kelasId,
+  ) async {
+    final kdRows = await _client
+        .from('kelas_dosen')
+        .select('id_kelas')
+        .eq('id_dosen', nidn);
+    if (kdRows.isEmpty) return const [];
+
+    var ids = kdRows.map((r) => r['id_kelas'] as String).toSet().toList();
+    if (kelasId != null) {
+      ids = ids.where((id) => id == kelasId).toList();
+    }
+    if (ids.isEmpty) return const [];
+
+    var kelasQuery = _client
+        .from('kelas')
+        .select('id,kode,mata_kuliah(nama)')
+        .inFilter('id', ids);
+    if (periodeId != null) {
+      kelasQuery = kelasQuery.eq('id_periode_akademik', periodeId);
+    }
+    final kelasRows = await kelasQuery.order('kode');
+    if (kelasRows.isEmpty) return const [];
+
+    final kelasById = {for (final r in kelasRows) r['id'] as String: r};
+    final jadwalRows = await _client
+        .from('jadwal_kelas')
+        .select('id,id_kelas,hari,jam_mulai,jam_selesai,ruangan(nama,kode)')
+        .inFilter('id_kelas', kelasById.keys.toList())
+        .order('hari')
+        .order('jam_mulai');
+
+    return jadwalRows.map((r) {
+      final kelas = kelasById[r['id_kelas'] as String]!;
+      final mk = _embedded(kelas['mata_kuliah']);
+      final ruang = _embedded(r['ruangan']);
+      return JadwalMengajar(
+        id: r['id'] as String,
+        kelasId: kelas['id'] as String,
+        kelasKode: kelas['kode'] as String,
+        namaMk: mk?['nama'] as String? ?? '-',
+        hari: _int(r['hari']),
+        jamMulai: _hhmm(r['jam_mulai']),
+        jamSelesai: _hhmm(r['jam_selesai']),
+        ruang: ruang?['nama'] as String?,
+        kodeRuang: ruang?['kode'] as String?,
+      );
+    }).toList();
+  }
+
   // ================================================================== helpers
 
   Future<T> run<T>(Future<T> Function() fn) async {
@@ -974,10 +1323,14 @@ class SupabaseBackend
       final u = await _client
           .from('user')
           .select('id,email')
-          .eq('email', identifier)
+          .ilike('email', identifier)
           .maybeSingle();
       if (u == null) return null;
-      return await _emailIfRole(u['id'] as String, const {'ADMIN'});
+      return await _emailIfRole(u['id'] as String, const {
+        'ADMIN',
+        'DOSEN',
+        'MAHASISWA',
+      });
     }
 
     if (!isNumericIdentifier(identifier)) return null;
@@ -1206,6 +1559,24 @@ class SupabaseBackend
     if (v == null) return null;
     if (v is DateTime) return v;
     return DateTime.tryParse(v.toString());
+  }
+
+  String _hhmm(dynamic v) {
+    final text = v?.toString() ?? '';
+    final match = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(text);
+    return match == null
+        ? text
+        : '${match.group(1)!.padLeft(2, '0')}:${match.group(2)}';
+  }
+
+  /// PostgREST mengembalikan relasi many-to-one sebagai objek, tetapi
+  /// sebagian versi/konfigurasi dapat membungkusnya dalam list.
+  Map<String, dynamic>? _embedded(dynamic value) {
+    if (value is Map) return value.cast<String, dynamic>();
+    if (value is List && value.isNotEmpty && value.first is Map) {
+      return (value.first as Map).cast<String, dynamic>();
+    }
+    return null;
   }
 
   static int _int(Object? v) => (v as num?)?.toInt() ?? 0;

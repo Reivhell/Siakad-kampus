@@ -11,6 +11,7 @@ class AppServices {
     required MasterRepository masterRepository,
     required CivitasRepository civitasRepository,
     required DashboardRepository dashboardRepository,
+    required DosenRepository dosenRepository,
     required AuditRepository auditRepository,
     required LetterRepository letterRepository,
     required TokenService tokens,
@@ -20,6 +21,7 @@ class AppServices {
        master = MasterDataService(masterRepository),
        civitas = CivitasService(civitasRepository),
        dashboard = DashboardService(dashboardRepository),
+       dosen = DosenService(dosenRepository),
        audit = AuditService(auditRepository),
        letters = letterRepository,
        _closeBackend = closeBackend;
@@ -42,6 +44,7 @@ class AppServices {
     late final MasterRepository masterRepository;
     late final CivitasRepository civitasRepository;
     late final DashboardRepository dashboardRepository;
+    late final DosenRepository dosenRepository;
     late final AuditRepository auditRepository;
     late final LetterRepository letterRepository;
     late final Future<void> Function() closeBackend;
@@ -60,6 +63,7 @@ class AppServices {
       masterRepository = backend;
       civitasRepository = backend;
       dashboardRepository = backend;
+      dosenRepository = backend;
       auditRepository = backend;
       letterRepository = backend;
       closeBackend = backend.close;
@@ -74,6 +78,7 @@ class AppServices {
       masterRepository = backend;
       civitasRepository = backend;
       dashboardRepository = backend;
+      dosenRepository = backend;
       auditRepository = backend;
       letterRepository = backend;
       closeBackend = backend.close;
@@ -85,6 +90,7 @@ class AppServices {
       masterRepository: masterRepository,
       civitasRepository: civitasRepository,
       dashboardRepository: dashboardRepository,
+      dosenRepository: dosenRepository,
       auditRepository: auditRepository,
       letterRepository: letterRepository,
       tokens: tokens,
@@ -97,6 +103,7 @@ class AppServices {
   final MasterDataService master;
   final CivitasService civitas;
   final DashboardService dashboard;
+  final DosenService dosen;
   final AuditService audit;
   final LetterRepository letters;
   final Future<void> Function() _closeBackend;

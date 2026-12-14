@@ -26,18 +26,18 @@ class Mahasiswa {
   final String? namaIbuKandung;
 
   Map<String, Object?> toJson() => {
-        'npm': npm,
-        'id_user': idUser,
-        'nama_lengkap': namaLengkap,
-        'id_program_studi': idProgramStudi,
-        'tahun_masuk': tahunMasuk,
-        'jenis_kelamin': jenisKelamin,
-        'status': status,
-        'tanggal_lahir': tanggalLahir?.toIso8601String().split('T').first,
-        'id_dosen_wali': idDosenWali,
-        'nik': nik,
-        'nama_ibu_kandung': namaIbuKandung,
-      };
+    'npm': npm,
+    'id_user': idUser,
+    'nama_lengkap': namaLengkap,
+    'id_program_studi': idProgramStudi,
+    'tahun_masuk': tahunMasuk,
+    'jenis_kelamin': jenisKelamin,
+    'status': status,
+    'tanggal_lahir': tanggalLahir?.toIso8601String().split('T').first,
+    'id_dosen_wali': idDosenWali,
+    'nik': nik,
+    'nama_ibu_kandung': namaIbuKandung,
+  };
 }
 
 class Dosen {
@@ -62,15 +62,15 @@ class Dosen {
   final DateTime? tanggalLahir;
 
   Map<String, Object?> toJson() => {
-        'nidn': nidn,
-        'id_user': idUser,
-        'nama_lengkap': namaLengkap,
-        'id_program_studi': idProgramStudi,
-        'status': status,
-        'gelar_akademik': gelarAkademik,
-        'jenis_kelamin': jenisKelamin,
-        'tanggal_lahir': tanggalLahir?.toIso8601String().split('T').first,
-      };
+    'nidn': nidn,
+    'id_user': idUser,
+    'nama_lengkap': namaLengkap,
+    'id_program_studi': idProgramStudi,
+    'status': status,
+    'gelar_akademik': gelarAkademik,
+    'jenis_kelamin': jenisKelamin,
+    'tanggal_lahir': tanggalLahir?.toIso8601String().split('T').first,
+  };
 }
 
 class CreateMahasiswaInput {
