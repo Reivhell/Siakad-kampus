@@ -134,6 +134,7 @@ class _CivitasPageState extends State<CivitasPage> {
       child: _RegisterForm(prodi: _prodi),
     );
     if (res == null) return;
+    if (!mounted) return;
     final client = AdminApiScope.clientOf(context);
     if (client == null) {
       _snack('Sesi API tidak tersedia.', error: true);
@@ -169,6 +170,7 @@ class _CivitasPageState extends State<CivitasPage> {
       child: _MutateForm(current: m.status, targets: targets),
     );
     if (to == null) return;
+    if (!mounted) return;
     final tr = AdminRules.studentTransition(m.status, to);
     if (!tr.ok) {
       _snack(tr.message ?? 'Transisi ilegal.', error: true);

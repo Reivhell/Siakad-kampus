@@ -8,10 +8,9 @@ import '../repositories/contracts.dart';
 
 class AuthService {
   AuthService({
-    required AuthRepository repository,
-    required TokenService tokens,
-  }) : _repository = repository,
-       _tokens = tokens;
+    required this._repository,
+    required this._tokens,
+  });
 
   final AuthRepository _repository;
   final TokenService _tokens;

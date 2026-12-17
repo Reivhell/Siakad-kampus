@@ -1,7 +1,7 @@
 import 'package:dart_frog/dart_frog.dart';
 import 'package:sia_backend_core/sia_backend_core.dart';
 
-import '../../../../../lib/http_helpers.dart';
+import 'package:sia_web_server/http_helpers.dart';
 
 final _uuid = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',

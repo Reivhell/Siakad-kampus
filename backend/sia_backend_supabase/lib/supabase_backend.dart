@@ -1,3 +1,3 @@
-library sia_backend_supabase;
+library;
 
 export 'src/supabase_backend.dart';

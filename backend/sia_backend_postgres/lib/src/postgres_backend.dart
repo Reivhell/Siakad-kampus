@@ -80,7 +80,7 @@ class PostgresBackend
   Future<AppUser?> findById(String id) async {
     final result = await _pool.execute(
       Sql.named(
-        _userSelect + ' WHERE u.id = @id GROUP BY u.id, u.email, u.nama_lengkap, u.telepon, u.url_avatar, u.aktif',
+        '$_userSelect WHERE u.id = @id GROUP BY u.id, u.email, u.nama_lengkap, u.telepon, u.url_avatar, u.aktif',
       ),
       parameters: {'id': id},
     );
@@ -229,13 +229,14 @@ class PostgresBackend
         );
         if (roles != null) await _replaceRoles(tx, id, roles);
         await _audit(tx, actor.id, 'USER_UPDATE', 'user', id, {
-          if (roles != null) 'roles': roles,
-          if (aktif != null) 'aktif': aktif,
+          'roles': ?roles,
+          'aktif': ?aktif,
         });
       });
       final user = await findById(id);
-      if (user == null)
+      if (user == null) {
         throw const NotFoundException('Pengguna tidak ditemukan.');
+      }
       return user;
     } on ServerException catch (e) {
       throw _mapError(e);
@@ -432,10 +433,11 @@ class PostgresBackend
     bool aktif = false,
   }) {
     return _asUser(actor, (tx) async {
-      if (aktif)
+      if (aktif) {
         await tx.execute(
           'UPDATE public.periode_akademik SET aktif = false WHERE aktif = true',
         );
+      }
       final p = {
         'id': id,
         'nama': nama,
@@ -479,8 +481,9 @@ class PostgresBackend
         ),
         parameters: {'id': id},
       );
-      if (rows.isEmpty)
+      if (rows.isEmpty) {
         throw const NotFoundException('Periode tidak ditemukan.');
+      }
       await tx.execute(
         Sql.named(
           "INSERT INTO public.log_aktivitas (id_user, aksi, entitas, id_entitas, metadata) VALUES (@u, 'PERIODE_ACTIVATE', 'periode_akademik', @e, '{}'::jsonb)",
@@ -798,11 +801,12 @@ class PostgresBackend
           );
         }
         await _audit(tx, actor.id, 'MAHASISWA_UPDATE', 'mahasiswa', npm, {
-          if (status != null) 'status': status,
+          'status': ?status,
         });
         final mhs = await _findMahasiswa(tx, npm);
-        if (mhs == null)
+        if (mhs == null) {
           throw const NotFoundException('Mahasiswa tidak ditemukan.');
+        }
         return mhs;
       });
     } on ServerException catch (e) {
@@ -839,11 +843,12 @@ class PostgresBackend
           );
         }
         await _audit(tx, actor.id, 'DOSEN_UPDATE', 'dosen', nidn, {
-          if (status != null) 'status': status,
+          'status': ?status,
         });
         final dosen = await _findDosen(tx, nidn);
-        if (dosen == null)
+        if (dosen == null) {
           throw const NotFoundException('Dosen tidak ditemukan.');
+        }
         return dosen;
       });
     } on ServerException catch (e) {
@@ -1211,8 +1216,9 @@ class PostgresBackend
       Sql.named('SELECT kode FROM public.program_studi WHERE id = @id'),
       parameters: {'id': input.idProgramStudi},
     );
-    if (prodi.isEmpty)
+    if (prodi.isEmpty) {
       throw const ValidationException('Program studi tidak ditemukan.');
+    }
     final kode = prodi.first[0]! as String;
     final pp = RegExp(r'^[0-9]{2}$').hasMatch(kode)
         ? kode

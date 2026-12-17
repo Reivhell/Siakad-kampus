@@ -22,8 +22,9 @@ class UserService {
   Future<AppUser> get(AppUser actor, String id) {
     _requireAdmin(actor);
     return _repository.findById(id).then((user) {
-      if (user == null)
+      if (user == null) {
         throw const NotFoundException('Pengguna tidak ditemukan.');
+      }
       return user;
     });
   }

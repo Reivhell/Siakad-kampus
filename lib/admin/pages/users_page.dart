@@ -143,6 +143,7 @@ class _UsersPageState extends State<UsersPage> {
       ),
     );
     if (ok != true) return;
+    if (!mounted) return;
     final emailCheck = AdminRules.userEmail(email.text, _all, selfId: edit?.id);
     if (!emailCheck.ok) {
       _snack(emailCheck.message ?? 'Email ditolak.', error: true);
@@ -304,6 +305,7 @@ class _UsersPageState extends State<UsersPage> {
       ),
     );
     if (yes == true) {
+      if (!mounted) return;
       final client = AdminApiScope.clientOf(context);
       if (client == null) {
         _snack('Sesi API tidak tersedia.', error: true);

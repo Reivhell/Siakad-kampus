@@ -4,8 +4,8 @@ import 'package:dart_frog/dart_frog.dart';
 import 'package:dotenv/dotenv.dart';
 import 'package:sia_backend_core/sia_backend_core.dart';
 
-import '../lib/app_services.dart';
-import '../lib/http_helpers.dart';
+import 'package:sia_web_server/app_services.dart';
+import 'package:sia_web_server/http_helpers.dart';
 
 final _env = DotEnv(includePlatformEnvironment: true)..load();
 final _envValues = {

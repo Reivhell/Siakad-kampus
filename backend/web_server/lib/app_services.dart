@@ -15,7 +15,7 @@ class AppServices {
     required AuditRepository auditRepository,
     required LetterRepository letterRepository,
     required TokenService tokens,
-    required Future<void> Function() closeBackend,
+    required this._closeBackend,
   }) : auth = AuthService(repository: authRepository, tokens: tokens),
        users = UserService(userRepository),
        master = MasterDataService(masterRepository),
@@ -23,8 +23,7 @@ class AppServices {
        dashboard = DashboardService(dashboardRepository),
        dosen = DosenService(dosenRepository),
        audit = AuditService(auditRepository),
-       letters = letterRepository,
-       _closeBackend = closeBackend;
+       letters = letterRepository;
 
   factory AppServices.fromEnvironment({Map<String, String>? env}) {
     final values = env ?? Platform.environment;

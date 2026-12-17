@@ -19,8 +19,9 @@ Future<AppUser> requireUser(RequestContext context) async {
 
 Future<Map<String, Object?>> jsonBody(RequestContext context) async {
   final value = await context.request.json();
-  if (value is! Map)
+  if (value is! Map) {
     throw const ValidationException('Body harus berupa objek JSON.');
+  }
   return value.map((key, value) => MapEntry(key.toString(), value));
 }
 

@@ -178,6 +178,7 @@ class _MasterPageState extends State<MasterPage> {
       ),
     );
     if (yes != true) return;
+    if (!mounted) return;
     final client = AdminApiScope.clientOf(context);
     if (client == null) { _snack('Sesi API tidak tersedia.', error: true); return; }
     try {
@@ -256,6 +257,7 @@ class _MasterPageState extends State<MasterPage> {
       ),
     );
     if (ok != true) return;
+    if (!mounted) return;
     if (nama.text.trim().isEmpty || kode.text.trim().isEmpty) {
       _snack('Kode + nama wajib.', error: true);
       return;
@@ -353,6 +355,7 @@ class _MasterPageState extends State<MasterPage> {
       ),
     );
     if (ok != true) return;
+    if (!mounted) return;
     final k = int.tryParse(kap.text.trim()) ?? 0;
     if (kode.text.trim().isEmpty ||
         nama.text.trim().isEmpty ||

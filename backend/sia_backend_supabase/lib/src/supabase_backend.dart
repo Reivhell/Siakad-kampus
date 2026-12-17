@@ -215,8 +215,9 @@ class SupabaseBackend
       return id;
     });
     final user = await findById(uid);
-    if (user == null)
+    if (user == null) {
       throw const NotFoundException('Pengguna tidak ditemukan.');
+    }
     return user;
   }
 
@@ -255,13 +256,14 @@ class SupabaseBackend
       }
       if (roles != null) await _replaceRoles(id, cleanRoles!);
       await _audit(actor.id, 'USER_UPDATE', 'user', id, {
-        if (roles != null) 'roles': roles,
-        if (aktif != null) 'aktif': aktif,
+        'roles': ?roles,
+        'aktif': ?aktif,
       });
     });
     final user = await findById(id);
-    if (user == null)
+    if (user == null) {
       throw const NotFoundException('Pengguna tidak ditemukan.');
+    }
     return user;
   }
 
@@ -785,8 +787,8 @@ class SupabaseBackend
           .from('mahasiswa')
           .update({
             if (namaLengkap != null) 'nama_lengkap': namaLengkap.trim(),
-            if (status != null) 'status': status,
-            if (idDosenWali != null) 'id_dosen_wali': idDosenWali,
+            'status': ?status,
+            'id_dosen_wali': ?idDosenWali,
           })
           .eq('npm', npm);
       if (telepon != null) {
@@ -804,12 +806,13 @@ class SupabaseBackend
         }
       }
       await _audit(actor.id, 'MAHASISWA_UPDATE', 'mahasiswa', npm, {
-        if (status != null) 'status': status,
+        'status': ?status,
       });
     });
     final mhs = await _findMahasiswa(npm);
-    if (mhs == null)
+    if (mhs == null) {
       throw const NotFoundException('Mahasiswa tidak ditemukan.');
+    }
     return mhs;
   }
 
@@ -833,7 +836,7 @@ class SupabaseBackend
           .from('dosen')
           .update({
             if (namaLengkap != null) 'nama_lengkap': namaLengkap.trim(),
-            if (status != null) 'status': status,
+            'status': ?status,
           })
           .eq('nidn', nidn);
       if (telepon != null) {
@@ -851,7 +854,7 @@ class SupabaseBackend
         }
       }
       await _audit(actor.id, 'DOSEN_UPDATE', 'dosen', nidn, {
-        if (status != null) 'status': status,
+        'status': ?status,
       });
     });
     final dosen = await _findDosen(nidn);
@@ -1489,8 +1492,9 @@ class SupabaseBackend
         .select('kode')
         .eq('id', input.idProgramStudi)
         .maybeSingle();
-    if (prodi == null)
+    if (prodi == null) {
       throw const ValidationException('Program studi tidak ditemukan.');
+    }
     final kode = prodi['kode'] as String;
     final pp = RegExp(r'^[0-9]{2}$').hasMatch(kode)
         ? kode

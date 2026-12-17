@@ -12,6 +12,9 @@ include: package:flutter_lints/flutter.yaml
 analyzer:
   exclude:
     - build/**
+    # Separate Dart packages with their own pubspec/analysis_options; analyze them in place.
+    - backend/**
+    - tool/**
     - android/**
     - ios/**
     - web/**

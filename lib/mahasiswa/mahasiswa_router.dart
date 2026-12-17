@@ -40,8 +40,8 @@ class _MahasiswaRouterState extends State<MahasiswaRouter> {
       ShellRoute(
         builder: (context, state, child) => MahasiswaShell(
           currentPath: state.uri.path,
-          child: child,
           onLogout: widget.onLogout,
+          child: child,
         ),
         routes: [
           GoRoute(path: '/mahasiswa', builder: (_, _) => const BerandaPage()),

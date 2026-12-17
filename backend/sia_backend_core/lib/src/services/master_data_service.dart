@@ -79,8 +79,9 @@ class MasterDataService {
 
   Future<PeriodeAkademik> activatePeriode(AppUser actor, String id) {
     _requireAdmin(actor);
-    if (id.trim().isEmpty)
+    if (id.trim().isEmpty) {
       throw const ValidationException('ID periode wajib diisi.');
+    }
     return _repository.activatePeriode(actor, id.trim());
   }
 

@@ -1,3 +1,10 @@
+include: package:lints/recommended.yaml
+
 analyzer:
   exclude:
     - build/**
+
+linter:
+  rules:
+    # Dart Frog route files must keep framework names like [id].dart / next-npm.dart.
+    file_names: false
