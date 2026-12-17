@@ -104,6 +104,15 @@ class ApiClient {
     return _handle(response);
   }
 
+  Future<dynamic> putJson(String path, [Object? body]) async {
+    final response = await _client.put(
+      Uri.parse('$baseUrl$path'),
+      headers: _authHeaders,
+      body: body == null ? null : jsonEncode(body),
+    );
+    return _handle(response);
+  }
+
   Future<dynamic> patchJson(String path, [Object? body]) async {
     final response = await _client.patch(
       Uri.parse('$baseUrl$path'),

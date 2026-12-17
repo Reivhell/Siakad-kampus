@@ -2,6 +2,7 @@ import '../models/app_user.dart';
 import '../models/civitas.dart';
 import '../models/dashboard.dart';
 import '../models/dosen.dart';
+import '../models/dosen_akademik.dart';
 import '../models/master_data.dart';
 import '../models/pagination.dart';
 
@@ -109,7 +110,8 @@ abstract interface class DashboardRepository {
   Future<DashboardStats> stats(AppUser actor);
 }
 
-/// Baca-saja portal dosen. Semua implementasi wajib memfilter aktor.
+/// Portal dosen — baca dan tulis terbatas kelas ampuan/asuhan.
+/// Semua implementasi wajib memfilter aktor (RLS adalah garis final).
 abstract interface class DosenRepository {
   Future<DosenDashboard> dashboard(AppUser actor, {String? periodeId});
   Future<DosenKelas> kelas(AppUser actor, {String? periodeId});
@@ -120,6 +122,50 @@ abstract interface class DosenRepository {
     String? periodeId,
     String? kelasId,
   });
+
+  // F3 — presensi
+  Future<PresensiKelas> presensiKelas(AppUser actor, String kelasId);
+  Future<bool> ownsPresensi(AppUser actor, String presensiId);
+  Future<PertemuanPresensi> buatPertemuan(
+    AppUser actor,
+    String kelasId,
+    CreatePertemuanInput input,
+  );
+  Future<PertemuanPresensi> simpanRekap(
+    AppUser actor,
+    String presensiId,
+    List<RekapInputItem> items,
+  );
+
+  // F4 — nilai
+  Future<NilaiKelas> nilaiKelas(AppUser actor, String kelasId);
+  Future<bool> isPengampuUtama(AppUser actor, String kelasId);
+  Future<NilaiKelas> simpanNilai(
+    AppUser actor,
+    String kelasId,
+    List<NilaiRowUpdate> rows,
+  );
+  Future<NilaiKelas> finalisasiNilai(AppUser actor, String kelasId);
+
+  // F5 — wali & bimbingan
+  Future<bool> isWali(AppUser actor, String npm);
+  Future<List<WaliKrsPlan>> waliKrsMenunggu(AppUser actor);
+  Future<void> putusKrs(
+    AppUser actor,
+    String npm, {
+    required String periodeId,
+    required bool setujui,
+    String? catatan,
+  });
+  Future<List<WaliAsuhan>> waliAsuhan(AppUser actor);
+  Future<List<BimbinganEntry>> bimbingan(AppUser actor, {String? npm});
+  Future<BimbinganEntry> catatBimbingan(
+    AppUser actor,
+    CatatBimbinganInput input,
+  );
+
+  // F6 — pantauan
+  Future<PantauanRaw> pantauanRaw(AppUser actor, {String? periodeId});
 }
 
 abstract interface class AuditRepository {

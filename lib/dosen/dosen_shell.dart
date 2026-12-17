@@ -33,6 +33,7 @@ class DosenShell extends StatelessWidget {
 
   String get _title {
     if (currentPath == '/dosen/profil') return 'Profil';
+    if (currentPath == '/dosen/pantauan') return 'Pantauan';
     return dosenDestinations[_idx].label;
   }
 

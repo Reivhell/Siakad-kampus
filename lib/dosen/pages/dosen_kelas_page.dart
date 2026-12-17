@@ -1,33 +1,169 @@
 import 'package:flutter/material.dart';
 
+import '../../admin/models/master_seed.dart';
+import '../../admin/rules/admin_thresholds.dart';
 import '../../admin/widgets/admin_page.dart';
 import '../../admin/widgets/bezel_card.dart';
 import '../../admin/widgets/status_badge.dart';
-import '../../admin/models/master_seed.dart';
-import '../../admin/rules/admin_thresholds.dart';
+import '../../app/widgets/status_banner.dart';
+import '../../shared/api_client.dart';
+import '../models/dosen_api.dart';
 import '../models/dosen_data.dart';
+import '../widgets/dosen_ui.dart';
 
-/// Kelas & jadwal mengajar (`fitur_dosen/02`) — read-only.
-class DosenKelasPage extends StatelessWidget {
+/// Kelas & jadwal mengajar (`fitur_dosen/02`) — read-only, data API dengan
+/// fallback seed Admin saat backend tidak tersedia.
+class DosenKelasPage extends StatefulWidget {
   final String nidn;
+  final ApiClient? apiClient;
 
-  const DosenKelasPage({super.key, required this.nidn});
+  const DosenKelasPage({super.key, required this.nidn, this.apiClient});
+
+  @override
+  State<DosenKelasPage> createState() => _DosenKelasPageState();
+}
+
+class _DosenKelasPageState extends State<DosenKelasPage> {
+  ApiDashboard? _api;
+  final Map<String, List<ApiPeserta>> _pesertaApi = {};
+  bool _fromApi = false;
+  bool _loading = false;
+  String? _apiError;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadApi();
+  }
+
+  Future<void> _loadApi() async {
+    final client = widget.apiClient;
+    if (client == null) return;
+    setState(() => _loading = true);
+    final api = DosenApi(client);
+    try {
+      final dash = await api.dashboard();
+      final peserta = <String, List<ApiPeserta>>{};
+      for (final k in dash.kelas) {
+        try {
+          peserta[k.id] = (await api.pesertaKelas(k.id)).items;
+        } catch (_) {
+          peserta[k.id] = const [];
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _api = dash;
+        _pesertaApi
+          ..clear()
+          ..addAll(peserta);
+        _fromApi = true;
+        _loading = false;
+        _apiError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _fromApi = false;
+        _api = null;
+        _loading = false;
+        _apiError = errorMessage(e);
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final d = dashboardDosen(nidn);
-    final periode = d.periode?.nama ?? 'Periode aktif';
+    final seed = dashboardDosen(widget.nidn);
+    final api = _fromApi ? _api : null;
+    final periode = api?.periodeNama ?? seed.periode?.nama ?? 'Periode aktif';
+
+    final kelas = api != null
+        ? [
+            for (final k in api.kelas)
+              _KelasVm(
+                kode: k.kode,
+                namaMk: k.namaMk,
+                sks: k.sks,
+                utama: k.pengampuUtama,
+                kapasitas: k.kapasitas,
+                terdaftar: k.terdaftar,
+                pesertaAktif: k.pesertaAktif,
+                krsDraft: k.krsDraft,
+                krsMenunggu: k.krsMenunggu,
+                pertemuan: k.pertemuan,
+                nilaiStatus: k.nilaiStatus,
+                peserta: [
+                  for (final p in _pesertaApi[k.id] ?? const <ApiPeserta>[])
+                    _PesertaVm(npm: p.npm, nama: p.nama, prodi: p.prodi),
+                ],
+                jadwal: [
+                  for (final j in api.jadwal)
+                    if (j.kelasId == k.id)
+                      _JadwalVm(
+                        teks:
+                            '${hariLabel(j.hari)} · ${j.jamMulai}–'
+                            '${j.jamSelesai} · '
+                            '${j.ruang ?? 'Ruangan belum ditentukan'}',
+                      ),
+                ],
+              ),
+          ]
+        : [
+            for (final k in seed.kelas)
+              _KelasVm(
+                kode: k.kode,
+                namaMk: k.namaMk,
+                sks: k.sks,
+                utama: k.utama,
+                kapasitas: k.kapasitas,
+                terdaftar: k.terdaftar,
+                pesertaAktif: k.pesertaAktif,
+                krsDraft: k.krsDraft,
+                krsMenunggu: k.krsMenunggu,
+                pertemuan: k.pertemuan,
+                nilaiStatus: k.nilai?.status ?? 'KOSONG',
+                peserta: [
+                  for (final p in pesertaAktifKelas(k.kelas.id))
+                    _PesertaVm(npm: p.npm, nama: p.nama, prodi: p.prodi),
+                ],
+                jadwal: [
+                  for (final s in k.jadwal)
+                    _JadwalVm(
+                      teks:
+                          '${_hari(s.hari)} · ${_jam(s.mulai)}–'
+                          '${_jam(s.selesai)} · ${_ruang(s.ruangId)}',
+                    ),
+                ],
+              ),
+          ];
 
     return AdminPageBody(
       eyebrow: 'Kelas',
       title: 'Kelas Saya',
-      subtitle: '$periode · hanya kelas yang diampu NIDN $nidn.',
+      subtitle: '$periode · hanya kelas yang diampu NIDN ${widget.nidn}.',
       action: StatusBadge(
-        label: '${d.kelas.length} kelas',
+        label: '${kelas.length} kelas',
         tone: BadgeTone.neutral,
       ),
       children: [
-        if (d.kelas.isEmpty)
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: LinearProgressIndicator(),
+          ),
+        if (!_fromApi && widget.apiClient != null && !_loading)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: StatusBanner(
+              tone: StatusBannerTone.info,
+              icon: Icons.offline_bolt_outlined,
+              message:
+                  'Mode data contoh (seed Admin): data backend belum dapat '
+                  'dimuat.${_apiError == null ? '' : ' ${_apiError!}'}',
+            ),
+          ),
+        if (kelas.isEmpty)
           const AdminEmpty(
             icon: Icons.class_outlined,
             title: 'Belum ada kelas diampu',
@@ -36,23 +172,92 @@ class DosenKelasPage extends StatelessWidget {
                 'Hubungi admin akademik bila plotting belum masuk.',
           )
         else
-          for (final k in d.kelas) _KelasCard(kelas: k),
+          for (final k in kelas) _KelasCard(kelas: k),
       ],
     );
   }
+
+  static String _hari(int hari) => switch (hari) {
+    1 => 'Senin',
+    2 => 'Selasa',
+    3 => 'Rabu',
+    4 => 'Kamis',
+    5 => 'Jumat',
+    6 => 'Sabtu',
+    7 => 'Minggu',
+    _ => '—',
+  };
+
+  static String _jam(int menit) {
+    final h = (menit ~/ 60).toString().padLeft(2, '0');
+    final m = (menit % 60).toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+
+  static String _ruang(String id) {
+    for (final r in seedRuangan()) {
+      if (r.id == id) return r.nama;
+    }
+    return 'Ruangan belum ditentukan';
+  }
+}
+
+class _PesertaVm {
+  const _PesertaVm({
+    required this.npm,
+    required this.nama,
+    required this.prodi,
+  });
+  final String npm;
+  final String nama;
+  final String prodi;
+}
+
+class _JadwalVm {
+  const _JadwalVm({required this.teks});
+  final String teks;
+}
+
+class _KelasVm {
+  const _KelasVm({
+    required this.kode,
+    required this.namaMk,
+    required this.sks,
+    required this.utama,
+    required this.kapasitas,
+    required this.terdaftar,
+    required this.pesertaAktif,
+    required this.krsDraft,
+    required this.krsMenunggu,
+    required this.pertemuan,
+    required this.nilaiStatus,
+    required this.peserta,
+    required this.jadwal,
+  });
+  final String kode;
+  final String namaMk;
+  final int sks;
+  final bool utama;
+  final int kapasitas;
+  final int terdaftar;
+  final int pesertaAktif;
+  final int krsDraft;
+  final int krsMenunggu;
+  final int pertemuan;
+  final String nilaiStatus;
+  final List<_PesertaVm> peserta;
+  final List<_JadwalVm> jadwal;
 }
 
 class _KelasCard extends StatelessWidget {
-  final KelasAmpuan kelas;
+  final _KelasVm kelas;
 
   const _KelasCard({required this.kelas});
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final peserta = pesertaAktifKelas(kelas.kelas.id);
-    final nilai = kelas.nilai;
-
+    final finalNilai = kelas.nilaiStatus == 'FINAL';
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: SizedBox(
@@ -71,20 +276,17 @@ class _KelasCard extends StatelessWidget {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   StatusBadge(
-                    label: kelas.peran,
+                    label: kelas.utama ? 'Pengampu utama' : 'Co-dosen',
                     tone: kelas.utama ? BadgeTone.info : BadgeTone.neutral,
                   ),
                   StatusBadge(
                     label: '${kelas.sks} SKS',
                     tone: BadgeTone.neutral,
                   ),
-                  if (nilai != null)
-                    StatusBadge(
-                      label: 'Nilai ${nilai.status}',
-                      tone: nilai.finalisasi
-                          ? BadgeTone.success
-                          : BadgeTone.pending,
-                    ),
+                  StatusBadge(
+                    label: 'Nilai ${kelas.nilaiStatus}',
+                    tone: finalNilai ? BadgeTone.success : BadgeTone.pending,
+                  ),
                 ],
               ),
               const SizedBox(height: 4),
@@ -132,11 +334,11 @@ class _KelasCard extends StatelessWidget {
               const Divider(),
               const SizedBox(height: 8),
               Text(
-                'Peserta KRS AKTIF (${peserta.length})',
+                'Peserta KRS AKTIF (${kelas.peserta.length})',
                 style: Theme.of(context).textTheme.titleSmall,
               ),
               const SizedBox(height: 4),
-              if (peserta.isEmpty)
+              if (kelas.peserta.isEmpty)
                 Text(
                   'Belum ada peserta berstatus KRS AKTIF. '
                   'KRS draft/menunggu belum menjadi peserta sah.',
@@ -144,7 +346,7 @@ class _KelasCard extends StatelessWidget {
                       ?.copyWith(color: cs.onSurfaceVariant),
                 )
               else
-                for (final p in peserta)
+                for (final p in kelas.peserta)
                   AdminListRow(
                     dense: true,
                     leading: CircleAvatar(
@@ -187,8 +389,7 @@ class _KelasCard extends StatelessWidget {
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            '${_hari(s.hari)} · ${_jam(s.mulai)}–'
-                            '${_jam(s.selesai)} · ${_ruang(s.ruangId)}',
+                            s.teks,
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ),
@@ -200,30 +401,6 @@ class _KelasCard extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  static String _hari(int hari) => switch (hari) {
-    1 => 'Senin',
-    2 => 'Selasa',
-    3 => 'Rabu',
-    4 => 'Kamis',
-    5 => 'Jumat',
-    6 => 'Sabtu',
-    7 => 'Minggu',
-    _ => '—',
-  };
-
-  static String _jam(int menit) {
-    final h = (menit ~/ 60).toString().padLeft(2, '0');
-    final m = (menit % 60).toString().padLeft(2, '0');
-    return '$h:$m';
-  }
-
-  static String _ruang(String id) {
-    for (final r in seedRuangan()) {
-      if (r.id == id) return r.nama;
-    }
-    return 'Ruangan belum ditentukan';
   }
 }
 

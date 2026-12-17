@@ -22,7 +22,7 @@ final _appEnv = _env['APP_ENV'] ?? 'development';
 final _corsOrigin = _env['CORS_ORIGIN'] ?? '*';
 final _corsHeaders = <String, String>{
   'Access-Control-Allow-Origin': _corsOrigin,
-  'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   'Access-Control-Max-Age': '86400',
 };

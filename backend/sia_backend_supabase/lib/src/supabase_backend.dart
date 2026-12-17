@@ -1,4 +1,4 @@
-import 'package:supabase/supabase.dart';
+﻿import 'package:supabase/supabase.dart';
 import 'package:sia_backend_core/sia_backend_core.dart';
 import 'package:uuid/uuid.dart';
 
@@ -1282,6 +1282,1079 @@ class SupabaseBackend
     }).toList();
   }
 
+  // ----------------------------------------------------------- F3 presensi
+
+  @override
+  Future<PresensiKelas> presensiKelas(AppUser actor, String kelasId) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) return PresensiKelas(kelasId: kelasId, items: const []);
+      final presensiRows = await _client
+          .from('presensi')
+          .select(
+            'id,id_kelas,pertemuan_ke,tanggal_pertemuan,topik,metode,'
+            'id_dosen_pengajar,jam_mulai,jam_selesai',
+          )
+          .eq('id_kelas', kelasId)
+          .order('pertemuan_ke');
+      if (presensiRows.isEmpty) {
+        return PresensiKelas(kelasId: kelasId, items: const []);
+      }
+      final ids = presensiRows.map((r) => r['id'] as String).toList();
+      final rekapRows = await _client
+          .from('rekap_presensi')
+          .select('id_presensi,id_krs,status,keterangan')
+          .inFilter('id_presensi', ids);
+      final krsIds = rekapRows
+          .map((r) => r['id_krs'] as String)
+          .toSet()
+          .toList();
+      final krsRows = krsIds.isEmpty
+          ? const <Map<String, dynamic>>[]
+          : await _client
+                .from('krs')
+                .select('id,id_mahasiswa')
+                .inFilter('id', krsIds);
+      final npmByKrs = {
+        for (final r in krsRows)
+          r['id'] as String: r['id_mahasiswa'] as String,
+      };
+      final npms = npmByKrs.values.toSet().toList();
+      final mhsRows = npms.isEmpty
+          ? const <Map<String, dynamic>>[]
+          : await _client
+                .from('mahasiswa')
+                .select('npm,nama_lengkap')
+                .inFilter('npm', npms);
+      final namaByNpm = {
+        for (final r in mhsRows)
+          r['npm'] as String: r['nama_lengkap'] as String,
+      };
+      final rekapByPresensi = <String, List<RekapPresensiItem>>{};
+      for (final r in rekapRows) {
+        final krsId = r['id_krs'] as String;
+        final npm = npmByKrs[krsId] ?? '';
+        rekapByPresensi
+            .putIfAbsent(r['id_presensi'] as String, () => [])
+            .add(
+              RekapPresensiItem(
+                krsId: krsId,
+                npm: npm,
+                namaLengkap: namaByNpm[npm] ?? '-',
+                status: (r['status'] as String?) ?? 'ALPHA',
+                keterangan: r['keterangan'] as String?,
+              ),
+            );
+      }
+      final items = presensiRows
+          .map(
+            (r) => PertemuanPresensi(
+              id: r['id'] as String,
+              kelasId: r['id_kelas'] as String,
+              pertemuanKe: _int(r['pertemuan_ke']),
+              tanggalPertemuan: _parseDate(r['tanggal_pertemuan'])!,
+              topik: r['topik'] as String?,
+              metode: (r['metode'] as String?) ?? 'LURING',
+              idDosenPengajar: r['id_dosen_pengajar'] as String?,
+              jamMulai: r['jam_mulai'] == null
+                  ? null
+                  : _hhmm(r['jam_mulai']),
+              jamSelesai: r['jam_selesai'] == null
+                  ? null
+                  : _hhmm(r['jam_selesai']),
+              rekap: (rekapByPresensi[r['id']] ?? [])
+                ..sort((a, b) => a.namaLengkap.compareTo(b.namaLengkap)),
+            ),
+          )
+          .toList();
+      return PresensiKelas(kelasId: kelasId, items: items);
+    });
+  }
+
+  @override
+  Future<bool> ownsPresensi(AppUser actor, String presensiId) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) return false;
+      final p = await _client
+          .from('presensi')
+          .select('id_kelas')
+          .eq('id', presensiId)
+          .maybeSingle();
+      if (p == null) return false;
+      final rows = await _client
+          .from('kelas_dosen')
+          .select('id_kelas')
+          .eq('id_kelas', p['id_kelas'] as String)
+          .eq('id_dosen', nidn)
+          .limit(1);
+      return rows.isNotEmpty;
+    });
+  }
+
+  @override
+  Future<PertemuanPresensi> buatPertemuan(
+    AppUser actor,
+    String kelasId,
+    CreatePertemuanInput input,
+  ) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) throw const ForbiddenException();
+      final owned = await _client
+          .from('kelas_dosen')
+          .select('id_kelas')
+          .eq('id_kelas', kelasId)
+          .eq('id_dosen', nidn)
+          .limit(1);
+      if (owned.isEmpty) {
+        throw const ForbiddenException('Anda bukan pengampu kelas ini.');
+      }
+      final last = await _client
+          .from('presensi')
+          .select('pertemuan_ke')
+          .eq('id_kelas', kelasId)
+          .order('pertemuan_ke', ascending: false)
+          .limit(1);
+      final ke = last.isEmpty ? 1 : _int(last.first['pertemuan_ke']) + 1;
+      final pengajar = input.idDosenPengajar ?? nidn;
+      final row = await _client
+          .from('presensi')
+          .insert({
+            'id_kelas': kelasId,
+            'pertemuan_ke': ke,
+            'tanggal_pertemuan': _dateOnly(input.tanggalPertemuan),
+            'topik': input.topik,
+            'metode': input.metode,
+            'id_dosen_pengajar': pengajar,
+            'jam_mulai': input.jamMulai,
+            'jam_selesai': input.jamSelesai,
+          })
+          .select()
+          .single();
+      return PertemuanPresensi(
+        id: row['id'] as String,
+        kelasId: kelasId,
+        pertemuanKe: _int(row['pertemuan_ke']),
+        tanggalPertemuan: _parseDate(row['tanggal_pertemuan'])!,
+        topik: input.topik,
+        metode: input.metode,
+        idDosenPengajar: pengajar,
+        jamMulai: row['jam_mulai'] == null ? null : _hhmm(row['jam_mulai']),
+        jamSelesai: row['jam_selesai'] == null
+            ? null
+            : _hhmm(row['jam_selesai']),
+      );
+    });
+  }
+
+  @override
+  Future<PertemuanPresensi> simpanRekap(
+    AppUser actor,
+    String presensiId,
+    List<RekapInputItem> items,
+  ) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) throw const ForbiddenException();
+      final pres = await _client
+          .from('presensi')
+          .select(
+            'id,id_kelas,pertemuan_ke,tanggal_pertemuan,topik,metode,'
+            'id_dosen_pengajar,jam_mulai,jam_selesai',
+          )
+          .eq('id', presensiId)
+          .maybeSingle();
+      if (pres == null) throw const NotFoundException('Presensi tidak ditemukan.');
+      final kelasId = pres['id_kelas'] as String;
+      final owned = await _client
+          .from('kelas_dosen')
+          .select('id_kelas')
+          .eq('id_kelas', kelasId)
+          .eq('id_dosen', nidn)
+          .limit(1);
+      if (owned.isEmpty) {
+        throw const ForbiddenException('Anda bukan pengampu kelas ini.');
+      }
+      final kelas = await _client
+          .from('kelas')
+          .select('kode')
+          .eq('id', kelasId)
+          .maybeSingle();
+      final kodeKelas = (kelas?['kode'] as String?) ?? '-';
+      final krsRows = await _client
+          .from('krs')
+          .select('id,id_mahasiswa')
+          .eq('id_kelas', kelasId)
+          .eq('status', 'AKTIF');
+      if (krsRows.isEmpty) {
+        throw const ValidationException(
+          'Tidak ada peserta KRS AKTIF di kelas ini.',
+        );
+      }
+      final aktif = {
+        for (final r in krsRows) r['id'] as String: r['id_mahasiswa'] as String,
+      };
+      final npms = aktif.values.toSet().toList();
+      final mhsRows = await _client
+          .from('mahasiswa')
+          .select('npm,nama_lengkap')
+          .inFilter('npm', npms);
+      final namaByNpm = {
+        for (final r in mhsRows)
+          r['npm'] as String: r['nama_lengkap'] as String,
+      };
+      final inputById = {for (final it in items) it.krsId: it};
+      for (final krsId in inputById.keys) {
+        if (!aktif.containsKey(krsId)) {
+          throw const ValidationException(
+            'Peserta bukan bagian dari KRS AKTIF kelas ini.',
+          );
+        }
+      }
+      if (inputById.length != aktif.length) {
+        throw ValidationException(
+          'Rekap presensi belum lengkap: '
+          '${aktif.length - inputById.length} peserta belum dipilih.',
+        );
+      }
+      final existingRows = await _client
+          .from('rekap_presensi')
+          .select('id,id_krs,status')
+          .eq('id_presensi', presensiId);
+      final existingById = {
+        for (final r in existingRows) r['id_krs'] as String: r,
+      };
+      for (final it in items) {
+        final prev = existingById[it.krsId]?['status'] as String?;
+        if (it.status == 'DISPENSASI' && prev != 'DISPENSASI') {
+          throw const ValidationException(
+            'Dispensasi hanya dapat diberikan admin.',
+          );
+        }
+        if (prev == 'DISPENSASI' && it.status != 'DISPENSASI') {
+          throw const ValidationException(
+            'Dispensasi hanya dapat dicabut admin.',
+          );
+        }
+      }
+      for (final it in items) {
+        final existing = existingById[it.krsId];
+        if (existing == null) {
+          await _client.from('rekap_presensi').insert({
+            'id_presensi': presensiId,
+            'id_krs': it.krsId,
+            'status': it.status,
+            'keterangan': it.keterangan,
+          });
+        } else {
+          await _client
+              .from('rekap_presensi')
+              .update({
+                'status': it.status,
+                'keterangan': it.keterangan,
+                'dicatat_pada': DateTime.now().toUtc().toIso8601String(),
+              })
+              .eq('id', existing['id'] as String);
+        }
+      }
+      final jumlah = <String, int>{};
+      for (final it in items) {
+        jumlah[it.status] = (jumlah[it.status] ?? 0) + 1;
+      }
+      final aksi = existingRows.isEmpty
+          ? 'DOSEN_CATAT_PRESENSI'
+          : 'DOSEN_UBAH_PRESENSI';
+      await _audit(actor.id, aksi, 'presensi', presensiId, {
+        'kelas': kodeKelas,
+        'pertemuan_ke': _int(pres['pertemuan_ke']),
+        'hadir': jumlah['HADIR'] ?? 0,
+        'alpha': jumlah['ALPHA'] ?? 0,
+      });
+      final rekap = [
+        for (final it in items)
+          RekapPresensiItem(
+            krsId: it.krsId,
+            npm: aktif[it.krsId]!,
+            namaLengkap: namaByNpm[aktif[it.krsId]!] ?? '-',
+            status: it.status,
+            keterangan: it.keterangan,
+          ),
+      ]..sort((a, b) => a.namaLengkap.compareTo(b.namaLengkap));
+      return PertemuanPresensi(
+        id: presensiId,
+        kelasId: kelasId,
+        pertemuanKe: _int(pres['pertemuan_ke']),
+        tanggalPertemuan: _parseDate(pres['tanggal_pertemuan'])!,
+        topik: pres['topik'] as String?,
+        metode: (pres['metode'] as String?) ?? 'LURING',
+        idDosenPengajar: pres['id_dosen_pengajar'] as String?,
+        jamMulai: pres['jam_mulai'] == null
+            ? null
+            : _hhmm(pres['jam_mulai']),
+        jamSelesai: pres['jam_selesai'] == null
+            ? null
+            : _hhmm(pres['jam_selesai']),
+        rekap: rekap,
+      );
+    });
+  }
+
+  // -------------------------------------------------------------- F4 nilai
+
+  @override
+  Future<NilaiKelas> nilaiKelas(AppUser actor, String kelasId) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) throw const ForbiddenException();
+      return _readNilaiKelas(nidn, kelasId);
+    });
+  }
+
+  @override
+  Future<bool> isPengampuUtama(AppUser actor, String kelasId) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) return false;
+      final rows = await _client
+          .from('kelas_dosen')
+          .select('id_kelas')
+          .eq('id_kelas', kelasId)
+          .eq('id_dosen', nidn)
+          .eq('pengampu_utama', true)
+          .limit(1);
+      return rows.isNotEmpty;
+    });
+  }
+
+  @override
+  Future<NilaiKelas> simpanNilai(
+    AppUser actor,
+    String kelasId,
+    List<NilaiRowUpdate> rows,
+  ) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) throw const ForbiddenException();
+      final own = await _client
+          .from('kelas_dosen')
+          .select('id_kelas')
+          .eq('id_kelas', kelasId)
+          .eq('id_dosen', nidn)
+          .limit(1);
+      if (own.isEmpty) {
+        throw const ForbiddenException('Anda bukan pengampu kelas ini.');
+      }
+      final kelas = await _client
+          .from('kelas')
+          .select('kode')
+          .eq('id', kelasId)
+          .maybeSingle();
+      final kodeKelas = (kelas?['kode'] as String?) ?? '-';
+      final ids = rows.map((r) => r.krsId).toList();
+      if (ids.isNotEmpty) {
+        final valid = await _client
+            .from('krs')
+            .select('id')
+            .eq('id_kelas', kelasId)
+            .eq('status', 'AKTIF')
+            .inFilter('id', ids);
+        if (valid.length != ids.length) {
+          throw const ValidationException(
+            'Ada peserta yang bukan KRS AKTIF kelas ini.',
+          );
+        }
+      }
+      final existingRows = ids.isEmpty
+          ? const <Map<String, dynamic>>[]
+          : await _client
+                .from('nilai')
+                .select('id,id_krs')
+                .inFilter('id_krs', ids);
+      final idByKrs = {
+        for (final r in existingRows)
+          r['id_krs'] as String: r['id'] as String,
+      };
+      for (final row in rows) {
+        final payload = {
+          'nilai_tugas': row.nilaiTugas,
+          'nilai_uts': row.nilaiUts,
+          'nilai_uas': row.nilaiUas,
+          'nilai_akhir': row.nilaiAkhir,
+          'huruf_nilai': row.hurufNilai,
+          'bobot_nilai': row.bobotNilai,
+        };
+        final nilaiId = idByKrs[row.krsId];
+        if (nilaiId == null) {
+          await _client.from('nilai').insert({
+            'id_krs': row.krsId,
+            ...payload,
+            'sudah_final': false,
+          });
+        } else {
+          await _client.from('nilai').update(payload).eq('id', nilaiId);
+        }
+      }
+      await _audit(actor.id, 'DOSEN_INPUT_NILAI', 'nilai', kelasId, {
+        'kelas': kodeKelas,
+        'peserta': rows.length,
+      });
+      return _readNilaiKelas(nidn, kelasId);
+    });
+  }
+
+  @override
+  Future<NilaiKelas> finalisasiNilai(AppUser actor, String kelasId) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) throw const ForbiddenException();
+      final kd = await _client
+          .from('kelas_dosen')
+          .select('pengampu_utama')
+          .eq('id_kelas', kelasId)
+          .eq('id_dosen', nidn)
+          .maybeSingle();
+      if (kd == null) {
+        throw const ForbiddenException('Anda bukan pengampu kelas ini.');
+      }
+      if (kd['pengampu_utama'] != true) {
+        throw const ForbiddenException(
+          'Hanya pengampu utama yang dapat memfinalisasi nilai.',
+        );
+      }
+      final krsRows = await _client
+          .from('krs')
+          .select('id')
+          .eq('id_kelas', kelasId)
+          .eq('status', 'AKTIF');
+      if (krsRows.isEmpty) {
+        throw const ValidationException(
+          'Tidak ada peserta KRS AKTIF untuk difinalisasi.',
+        );
+      }
+      final krsIds = krsRows.map((r) => r['id'] as String).toList();
+      final nilaiRows = await _client
+          .from('nilai')
+          .select('id_krs,nilai_tugas,nilai_uts,nilai_uas,sudah_final')
+          .inFilter('id_krs', krsIds);
+      final nilaiByKrs = {
+        for (final r in nilaiRows) r['id_krs'] as String: r,
+      };
+      var belum = 0;
+      var sudah = 0;
+      for (final id in krsIds) {
+        final n = nilaiByKrs[id];
+        if (n == null ||
+            n['nilai_tugas'] == null ||
+            n['nilai_uts'] == null ||
+            n['nilai_uas'] == null) {
+          belum++;
+        }
+        if (n?['sudah_final'] == true) sudah++;
+      }
+      if (belum > 0) {
+        throw ValidationException('Nilai belum lengkap untuk $belum peserta.');
+      }
+      if (sudah == krsIds.length) {
+        throw const ConflictException('Nilai kelas sudah difinalisasi.');
+      }
+      await _client
+          .from('nilai')
+          .update({'sudah_final': true})
+          .inFilter('id_krs', krsIds)
+          .eq('sudah_final', false);
+      final hasil = await _readNilaiKelas(nidn, kelasId);
+      await _audit(actor.id, 'DOSEN_FINALISASI_NILAI', 'nilai', kelasId, {
+        'kelas': hasil.kodeKelas,
+        'peserta': hasil.peserta.length,
+        'distribusi': hasil.distribusi,
+      });
+      return hasil;
+    });
+  }
+
+  Future<NilaiKelas> _readNilaiKelas(String nidn, String kelasId) async {
+    final k = await _client
+        .from('kelas')
+        .select('id,kode,id_periode_akademik,mata_kuliah(nama,sks)')
+        .eq('id', kelasId)
+        .maybeSingle();
+    if (k == null) throw const NotFoundException('Kelas tidak ditemukan.');
+    final mk = _embedded(k['mata_kuliah']);
+    final kd = await _client
+        .from('kelas_dosen')
+        .select('pengampu_utama')
+        .eq('id_kelas', kelasId)
+        .eq('id_dosen', nidn)
+        .maybeSingle();
+    final krsRows = await _client
+        .from('krs')
+        .select('id,id_mahasiswa')
+        .eq('id_kelas', kelasId)
+        .eq('status', 'AKTIF');
+    final krsIds = krsRows.map((r) => r['id'] as String).toList();
+    final npms = krsRows.map((r) => r['id_mahasiswa'] as String).toSet().toList();
+    final mhsRows = npms.isEmpty
+        ? const <Map<String, dynamic>>[]
+        : await _client
+              .from('mahasiswa')
+              .select('npm,nama_lengkap')
+              .inFilter('npm', npms);
+    final namaByNpm = {
+      for (final r in mhsRows)
+        r['npm'] as String: r['nama_lengkap'] as String,
+    };
+    final nilaiRows = krsIds.isEmpty
+        ? const <Map<String, dynamic>>[]
+        : await _client
+              .from('nilai')
+              .select(
+                'id_krs,nilai_tugas,nilai_uts,nilai_uas,nilai_akhir,'
+                'huruf_nilai,bobot_nilai,sudah_final',
+              )
+              .inFilter('id_krs', krsIds);
+    final nilaiByKrs = {
+      for (final r in nilaiRows) r['id_krs'] as String: r,
+    };
+    final peserta = krsRows.map((r) {
+      final krsId = r['id'] as String;
+      final npm = r['id_mahasiswa'] as String;
+      final n = nilaiByKrs[krsId];
+      return NilaiPeserta(
+        krsId: krsId,
+        npm: npm,
+        namaLengkap: namaByNpm[npm] ?? '-',
+        nilaiTugas: _double(n?['nilai_tugas']),
+        nilaiUts: _double(n?['nilai_uts']),
+        nilaiUas: _double(n?['nilai_uas']),
+        nilaiAkhir: _double(n?['nilai_akhir']),
+        hurufNilai: n?['huruf_nilai'] as String?,
+        bobotNilai: _double(n?['bobot_nilai']),
+        sudahFinal: n?['sudah_final'] == true,
+      );
+    }).toList()..sort((a, b) => a.namaLengkap.compareTo(b.namaLengkap));
+    final status = peserta.isEmpty
+        ? 'KOSONG'
+        : peserta.every((p) => p.sudahFinal)
+        ? 'FINAL'
+        : 'DRAFT';
+    return NilaiKelas(
+      kelasId: kelasId,
+      kodeKelas: k['kode'] as String,
+      namaMk: (mk?['nama'] as String?) ?? '-',
+      sks: _int(mk?['sks']),
+      pengampuUtama: kd?['pengampu_utama'] == true,
+      status: status,
+      bobot: Map<String, double>.from(DosenThresholds.defaultWeights),
+      peserta: peserta,
+      periodeId: k['id_periode_akademik'] as String?,
+    );
+  }
+
+  // --------------------------------------------------------------- F5 wali
+
+  @override
+  Future<bool> isWali(AppUser actor, String npm) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) return false;
+      final rows = await _client
+          .from('mahasiswa')
+          .select('npm')
+          .eq('npm', npm)
+          .eq('id_dosen_wali', nidn)
+          .limit(1);
+      return rows.isNotEmpty;
+    });
+  }
+
+  @override
+  Future<List<WaliKrsPlan>> waliKrsMenunggu(AppUser actor) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) return const [];
+      final periode = await _dosenPeriode(null);
+      final asuhan = await _readWaliAsuhan(nidn, periode);
+      if (asuhan.isEmpty) return const [];
+      final asuhanByNpm = {for (final a in asuhan) a.npm: a};
+      final rows = await _client
+          .from('v_krs_detail')
+          .select(
+            'id,id_mahasiswa,nama_mahasiswa,id_kelas,kode_kelas,nama_mk,sks,'
+            'id_periode_akademik,status',
+          )
+          .eq('id_periode_akademik', periode.id)
+          .eq('status', 'MENUNGGU_APPROVAL')
+          .inFilter('id_mahasiswa', asuhanByNpm.keys.toList());
+      if (rows.isEmpty) return const [];
+      final kelasIds = rows.map((r) => r['id_kelas'] as String).toSet().toList();
+      final jadwalRows = await _client
+          .from('jadwal_kelas')
+          .select('id_kelas,hari,jam_mulai,jam_selesai')
+          .inFilter('id_kelas', kelasIds)
+          .order('hari')
+          .order('jam_mulai');
+      final jadwalByKelas = <String, List<WaliJadwalSlot>>{};
+      for (final r in jadwalRows) {
+        jadwalByKelas
+            .putIfAbsent(r['id_kelas'] as String, () => [])
+            .add(
+              WaliJadwalSlot(
+                hari: _int(r['hari']),
+                jamMulai: _hhmm(r['jam_mulai']),
+                jamSelesai: _hhmm(r['jam_selesai']),
+              ),
+            );
+      }
+      final plans = <String, _SupPlanBuilder>{};
+      for (final r in rows) {
+        final npm = r['id_mahasiswa'] as String;
+        final builder = plans.putIfAbsent(npm, () {
+          final a = asuhanByNpm[npm];
+          return _SupPlanBuilder(
+            npm: npm,
+            namaLengkap:
+                (r['nama_mahasiswa'] as String?) ??
+                a?.nama ??
+                '-',
+            prodi: a?.prodi ?? '-',
+            periodeId: periode.id,
+            periodeNama: periode.nama,
+            semester: a?.semester ?? 1,
+            ipsLalu: a?.ipsTerakhir,
+          );
+        });
+        final kelasId = r['id_kelas'] as String;
+        builder.rows.add(
+          WaliKrsRow(
+            krsId: r['id'] as String,
+            kelasId: kelasId,
+            kodeKelas: (r['kode_kelas'] as String?) ?? '-',
+            namaMk: (r['nama_mk'] as String?) ?? '-',
+            sks: _int(r['sks']),
+            status: r['status'] as String,
+            jadwal: jadwalByKelas[kelasId] ?? const [],
+          ),
+        );
+      }
+      return plans.values.map((b) => b.build()).toList();
+    });
+  }
+
+  @override
+  Future<void> putusKrs(
+    AppUser actor,
+    String npm, {
+    required String periodeId,
+    required bool setujui,
+    String? catatan,
+  }) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) throw const ForbiddenException();
+      final mhs = await _client
+          .from('mahasiswa')
+          .select('npm')
+          .eq('npm', npm)
+          .eq('id_dosen_wali', nidn)
+          .maybeSingle();
+      if (mhs == null) {
+        throw const ForbiddenException('Anda bukan dosen wali mahasiswa ini.');
+      }
+      final target = await _client
+          .from('v_krs_detail')
+          .select('id,sks')
+          .eq('id_mahasiswa', npm)
+          .eq('id_periode_akademik', periodeId)
+          .eq('status', 'MENUNGGU_APPROVAL');
+      if (target.isEmpty) {
+        throw const NotFoundException(
+          'Tidak ada KRS menunggu persetujuan untuk mahasiswa ini.',
+        );
+      }
+      final totalSks = target.fold<int>(0, (s, r) => s + _int(r['sks']));
+      final periodeRow = await _client
+          .from('periode_akademik')
+          .select('nama')
+          .eq('id', periodeId)
+          .maybeSingle();
+      final periodeNama = periodeRow?['nama'] as String?;
+      final status = setujui ? 'AKTIF' : 'BATAL';
+      final aksi = setujui ? 'DOSEN_SETUJUI_KRS' : 'DOSEN_TOLAK_KRS';
+      final now = DateTime.now().toUtc().toIso8601String();
+      for (final r in target) {
+        final krsId = r['id'] as String;
+        await _client
+            .from('krs')
+            .update({
+              'status': status,
+              'disetujui_oleh_pa': setujui,
+              'catatan_pa': catatan,
+              'disetujui_pada': now,
+              'disetujui_oleh': actor.id,
+              'diperbarui_pada': now,
+            })
+            .eq('id', krsId);
+        await _audit(actor.id, aksi, 'krs', krsId, {
+          'npm': npm,
+          'total_sks': totalSks,
+          'periode': periodeNama,
+          'catatan': ?catatan,
+        });
+      }
+    });
+  }
+
+  @override
+  Future<List<WaliAsuhan>> waliAsuhan(AppUser actor) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) return const [];
+      final periode = await _dosenPeriode(null);
+      return _readWaliAsuhan(nidn, periode);
+    });
+  }
+
+  Future<List<WaliAsuhan>> _readWaliAsuhan(
+    String nidn,
+    PeriodeAkademik periode,
+  ) async {
+    final rows = await _client
+        .from('mahasiswa')
+        .select('npm,nama_lengkap,id_program_studi,tahun_masuk,status')
+        .eq('id_dosen_wali', nidn)
+        .order('nama_lengkap');
+    if (rows.isEmpty) return const [];
+    final npms = rows.map((r) => r['npm'] as String).toList();
+    final prodiIds = rows
+        .map((r) => r['id_program_studi'] as String)
+        .toSet()
+        .toList();
+    final prodiRows = await _client
+        .from('program_studi')
+        .select('id,nama')
+        .inFilter('id', prodiIds);
+    final prodiByid = {
+      for (final r in prodiRows) r['id'] as String: r['nama'] as String,
+    };
+    final ips = await _ipsSummariesSup(npms);
+    final bimbinganRows = await _client
+        .from('bimbingan_akademik')
+        .select('id_mahasiswa,tanggal_konsultasi')
+        .eq('id_dosen', nidn)
+        .inFilter('id_mahasiswa', npms)
+        .order('tanggal_konsultasi', ascending: false);
+    final bimbinganTerakhir = <String, DateTime>{};
+    for (final r in bimbinganRows) {
+      final npm = r['id_mahasiswa'] as String;
+      if (bimbinganTerakhir.containsKey(npm)) continue;
+      final t = _parseDate(r['tanggal_konsultasi']);
+      if (t != null) bimbinganTerakhir[npm] = t;
+    }
+    return rows.map((r) {
+      final npm = r['npm'] as String;
+      final summary = ips[npm];
+      return WaliAsuhan(
+        npm: npm,
+        nama: r['nama_lengkap'] as String,
+        prodi: prodiByid[r['id_program_studi']] ?? '-',
+        semester: _semesterForSup(_int(r['tahun_masuk']), periode),
+        totalSks: summary?.totalSks ?? 0,
+        ipsHistory: summary?.ipsHistory ?? const [],
+        hasProposal: false,
+        status: (r['status'] as String?) ?? 'AKTIF',
+        bimbinganTerakhir: bimbinganTerakhir[npm],
+      );
+    }).toList();
+  }
+
+  Future<Map<String, _SupIpsSummary>> _ipsSummariesSup(
+    List<String> npms,
+  ) async {
+    if (npms.isEmpty) return const {};
+    final periodeRows = await _client
+        .from('periode_akademik')
+        .select('id,tanggal_mulai')
+        .order('tanggal_mulai');
+    final periodeOrder = <String, int>{
+      for (var i = 0; i < periodeRows.length; i++)
+        periodeRows[i]['id'] as String: i,
+    };
+    final rows = await _client
+        .from('v_khs')
+        .select('npm,id_periode_akademik,kode_mk,sks,bobot_nilai,sudah_final')
+        .inFilter('npm', npms);
+    final periodAgg = <String, Map<String, _SupIpsAgg>>{};
+    final bestMk = <String, Map<String, ({int sks, double bobot})>>{};
+    for (final r in rows) {
+      if (r['sudah_final'] != true) continue;
+      final bobot = _double(r['bobot_nilai']);
+      if (bobot == null) continue;
+      final sks = _int(r['sks']);
+      if (sks <= 0) continue;
+      final npm = r['npm'] as String;
+      final periodeKey =
+          (r['id_periode_akademik'] as String?) ?? 'unknown';
+      final agg = periodAgg
+          .putIfAbsent(npm, () => {})
+          .putIfAbsent(periodeKey, () => _SupIpsAgg());
+      agg.weighted += sks * bobot;
+      agg.sks += sks;
+      final mk = (r['kode_mk'] as String?) ?? periodeKey;
+      final best = bestMk.putIfAbsent(npm, () => {});
+      final prev = best[mk];
+      if (prev == null || bobot > prev.bobot) {
+        best[mk] = (sks: sks, bobot: bobot);
+      }
+    }
+    final out = <String, _SupIpsSummary>{};
+    for (final npm in npms) {
+      final aggs = periodAgg[npm];
+      final keys = aggs == null
+          ? const <String>[]
+          : aggs.keys.toList()
+        ..sort(
+          (a, b) => (periodeOrder[a] ?? 9999).compareTo(
+            periodeOrder[b] ?? 9999,
+          ),
+        );
+      final history = <double>[];
+      for (final key in keys) {
+        final agg = aggs![key]!;
+        if (agg.sks <= 0) continue;
+        history.add(double.parse((agg.weighted / agg.sks).toStringAsFixed(2)));
+      }
+      final totalSks = bestMk[npm]?.values
+              .where((v) => v.bobot >= DosenThresholds.bobotLulusMin)
+              .fold<int>(0, (s, v) => s + v.sks) ??
+          0;
+      out[npm] = _SupIpsSummary(ipsHistory: history, totalSks: totalSks);
+    }
+    return out;
+  }
+
+  static int _semesterForSup(int tahunMasuk, PeriodeAkademik periode) {
+    final startYear =
+        int.tryParse(periode.tahunAkademik.split('/').first) ??
+        DateTime.now().year;
+    final offset = periode.semester.toUpperCase() == 'GENAP' ? 2 : 1;
+    final s = (startYear - tahunMasuk) * 2 + offset;
+    return s < 1 ? 1 : s;
+  }
+
+  @override
+  Future<List<BimbinganEntry>> bimbingan(AppUser actor, {String? npm}) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) return const [];
+      var query = _client
+          .from('bimbingan_akademik')
+          .select(
+            'id,id_mahasiswa,id_dosen,id_periode_akademik,tanggal_konsultasi,'
+            'topik_bimbingan,catatan_dosen,solusi_rekomendasi,'
+            'status_verifikasi_krs,dibuat_pada',
+          )
+          .eq('id_dosen', nidn);
+      if (npm != null) query = query.eq('id_mahasiswa', npm);
+      final rows = await query
+          .order('tanggal_konsultasi', ascending: false)
+          .order('dibuat_pada', ascending: false);
+      if (rows.isEmpty) return const [];
+      final npms = rows.map((r) => r['id_mahasiswa'] as String).toSet().toList();
+      final mhsRows = await _client
+          .from('mahasiswa')
+          .select('npm,nama_lengkap')
+          .inFilter('npm', npms);
+      final namaByNpm = {
+        for (final r in mhsRows)
+          r['npm'] as String: r['nama_lengkap'] as String,
+      };
+      return rows
+          .map(
+            (r) => BimbinganEntry(
+              id: r['id'] as String,
+              npm: r['id_mahasiswa'] as String,
+              namaMahasiswa: namaByNpm[r['id_mahasiswa']] ?? '-',
+              idDosen: r['id_dosen'] as String,
+              idPeriodeAkademik: r['id_periode_akademik'] as String,
+              tanggalKonsultasi: _parseDate(r['tanggal_konsultasi'])!,
+              topikBimbingan: r['topik_bimbingan'] as String,
+              catatanDosen: r['catatan_dosen'] as String,
+              solusiRekomendasi: r['solusi_rekomendasi'] as String?,
+              statusVerifikasiKrs: r['status_verifikasi_krs'] == true,
+              dibuatPada: _parseDate(r['dibuat_pada']),
+            ),
+          )
+          .toList();
+    });
+  }
+
+  @override
+  Future<BimbinganEntry> catatBimbingan(
+    AppUser actor,
+    CatatBimbinganInput input,
+  ) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) throw const ForbiddenException();
+      final mhs = await _client
+          .from('mahasiswa')
+          .select('npm,nama_lengkap')
+          .eq('npm', input.npm)
+          .eq('id_dosen_wali', nidn)
+          .maybeSingle();
+      if (mhs == null) {
+        throw const ForbiddenException('Anda bukan dosen wali mahasiswa ini.');
+      }
+      final periode = await _dosenPeriode(null);
+      final tanggal = input.tanggalKonsultasi ?? DateTime.now();
+      final row = await _client
+          .from('bimbingan_akademik')
+          .insert({
+            'id_mahasiswa': input.npm,
+            'id_dosen': nidn,
+            'id_periode_akademik': periode.id,
+            'tanggal_konsultasi': _dateOnly(tanggal),
+            'topik_bimbingan': input.topikBimbingan,
+            'catatan_dosen': input.catatanDosen,
+            'solusi_rekomendasi': input.solusiRekomendasi,
+          })
+          .select()
+          .single();
+      final id = row['id'] as String;
+      final topikSingkat = input.topikBimbingan.length > 120
+          ? input.topikBimbingan.substring(0, 120)
+          : input.topikBimbingan;
+      await _audit(actor.id, 'DOSEN_BUAT_BIMBINGAN', 'bimbingan_akademik', id, {
+        'npm': input.npm,
+        'topik': topikSingkat,
+        'id_bimbingan': id,
+      });
+      return BimbinganEntry(
+        id: id,
+        npm: input.npm,
+        namaMahasiswa: mhs['nama_lengkap'] as String? ?? '-',
+        idDosen: nidn,
+        idPeriodeAkademik: periode.id,
+        tanggalKonsultasi: _parseDate(row['tanggal_konsultasi'])!,
+        topikBimbingan: input.topikBimbingan,
+        catatanDosen: input.catatanDosen,
+        solusiRekomendasi: input.solusiRekomendasi,
+        statusVerifikasiKrs: row['status_verifikasi_krs'] == true,
+        dibuatPada: _parseDate(row['dibuat_pada']),
+      );
+    });
+  }
+
+  // ----------------------------------------------------------- F6 pantauan
+
+  @override
+  Future<PantauanRaw> pantauanRaw(AppUser actor, {String? periodeId}) {
+    return run(() async {
+      final nidn = await _nidn(actor);
+      if (nidn == null) return const PantauanRaw();
+      final periode = await _dosenPeriode(periodeId);
+      final kdRows = await _client
+          .from('kelas_dosen')
+          .select('id_kelas')
+          .eq('id_dosen', nidn);
+      final kdIds = kdRows.map((r) => r['id_kelas'] as String).toSet().toList();
+      final kelasRows = kdIds.isEmpty
+          ? const <Map<String, dynamic>>[]
+          : await _client
+                .from('kelas')
+                .select('id,kode,mata_kuliah(nama)')
+                .inFilter('id', kdIds)
+                .eq('id_periode_akademik', periode.id);
+      final kelasById = {for (final r in kelasRows) r['id'] as String: r};
+      final kelasIds = kelasById.keys.toList();
+      final kehadiran = <PantauanKehadiranRow>[];
+      final nilai = <PantauanNilaiRow>[];
+      if (kelasIds.isNotEmpty) {
+        final hadirRows = await _client
+            .from('v_rekap_presensi_mhs')
+            .select(
+              'npm,id_kelas,hadir,izin,sakit,alpha,dispensasi,total_pertemuan',
+            )
+            .inFilter('id_kelas', kelasIds);
+        final krsRows = await _client
+            .from('krs')
+            .select('id,id_kelas,id_mahasiswa')
+            .inFilter('id_kelas', kelasIds)
+            .eq('status', 'AKTIF');
+        final krsIds = krsRows.map((r) => r['id'] as String).toList();
+        final nilaiRows = krsIds.isEmpty
+            ? const <Map<String, dynamic>>[]
+            : await _client
+                  .from('nilai')
+                  .select('id_krs,huruf_nilai,sudah_final')
+                  .inFilter('id_krs', krsIds);
+        final nilaiByKrs = {
+          for (final r in nilaiRows) r['id_krs'] as String: r,
+        };
+        final npms = <String>{
+          ...hadirRows.map((r) => r['npm'] as String),
+          ...krsRows.map((r) => r['id_mahasiswa'] as String),
+        }.toList();
+        final mhsRows = npms.isEmpty
+            ? const <Map<String, dynamic>>[]
+            : await _client
+                  .from('mahasiswa')
+                  .select('npm,nama_lengkap')
+                  .inFilter('npm', npms);
+        final namaByNpm = {
+          for (final r in mhsRows)
+            r['npm'] as String: r['nama_lengkap'] as String,
+        };
+        for (final r in hadirRows) {
+          final kelasId = r['id_kelas'] as String;
+          final kelas = kelasById[kelasId];
+          if (kelas == null) continue;
+          final npm = r['npm'] as String;
+          kehadiran.add(
+            PantauanKehadiranRow(
+              kelasId: kelasId,
+              kodeKelas: kelas['kode'] as String,
+              npm: npm,
+              nama: namaByNpm[npm] ?? '-',
+              hadir: _int(r['hadir']),
+              izin: _int(r['izin']),
+              sakit: _int(r['sakit']),
+              alpha: _int(r['alpha']),
+              dispensasi: _int(r['dispensasi']),
+              total: _int(r['total_pertemuan']),
+            ),
+          );
+        }
+        for (final r in krsRows) {
+          final kelasId = r['id_kelas'] as String;
+          final kelas = kelasById[kelasId];
+          if (kelas == null) continue;
+          final mk = _embedded(kelas['mata_kuliah']);
+          final n = nilaiByKrs[r['id']];
+          final npm = r['id_mahasiswa'] as String;
+          nilai.add(
+            PantauanNilaiRow(
+              kelasId: kelasId,
+              kodeKelas: kelas['kode'] as String,
+              namaMk: (mk?['nama'] as String?) ?? '-',
+              npm: npm,
+              nama: namaByNpm[npm] ?? '-',
+              huruf: n?['huruf_nilai'] as String?,
+              sudahFinal: n?['sudah_final'] == true,
+            ),
+          );
+        }
+      }
+      final asuhan = await _readWaliAsuhan(nidn, periode);
+      return PantauanRaw(
+        kehadiran: kehadiran,
+        nilai: nilai,
+        asuhan: asuhan,
+      );
+    });
+  }
+
   // ================================================================== helpers
 
   Future<T> run<T>(Future<T> Function() fn) async {
@@ -1301,6 +2374,10 @@ class SupabaseBackend
           return const ConflictException('Data sudah ada.');
         case '42501':
           return const ForbiddenException();
+        case 'P0001':
+          return ForbiddenException(
+            error.message.isEmpty ? 'Operasi ditolak.' : error.message,
+          );
         case '23503':
         case '23514':
         case '22001':
@@ -1585,9 +2662,63 @@ class SupabaseBackend
 
   static int _int(Object? v) => (v as num?)?.toInt() ?? 0;
 
+  static double? _double(dynamic v) {
+    if (v == null) return null;
+    if (v is num) return v.toDouble();
+    return double.tryParse(v.toString());
+  }
+
+  static String _dateOnly(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
   String _newId() => const Uuid().v4();
 
   final RegExp _emailRe = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
   Future<void> close() => _client.dispose();
+}
+class _SupPlanBuilder {
+  _SupPlanBuilder({
+    required this.npm,
+    required this.namaLengkap,
+    required this.prodi,
+    required this.periodeId,
+    required this.periodeNama,
+    required this.semester,
+    required this.ipsLalu,
+  });
+
+  final String npm;
+  final String namaLengkap;
+  final String prodi;
+  final String periodeId;
+  final String? periodeNama;
+  final int semester;
+  final double? ipsLalu;
+  final List<WaliKrsRow> rows = [];
+
+  WaliKrsPlan build() => WaliKrsPlan(
+    npm: npm,
+    namaLengkap: namaLengkap,
+    prodi: prodi,
+    periodeId: periodeId,
+    periodeNama: periodeNama,
+    semester: semester,
+    ipsLalu: ipsLalu,
+    rows: rows,
+  );
+}
+
+class _SupIpsAgg {
+  double weighted = 0;
+  int sks = 0;
+}
+
+class _SupIpsSummary {
+  const _SupIpsSummary({required this.ipsHistory, required this.totalSks});
+  final List<double> ipsHistory;
+  final int totalSks;
+  double? get ipsTerakhir => ipsHistory.isEmpty ? null : ipsHistory.last;
 }

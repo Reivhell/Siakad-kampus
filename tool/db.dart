@@ -16,6 +16,7 @@ const _migrations = <String>[
   'database/migrations/025_function_search_path.sql',
   'database/migrations/026_audit_chain_extensions.sql',
   'database/migrations/027_prasyarat_cycle_guard.sql',
+  'database/migrations/028_dosen_write_rls.sql',
 ];
 
 const _versions = <String>[
@@ -31,6 +32,7 @@ const _versions = <String>[
   '025_function_search_path',
   '026_audit_chain_extensions',
   '027_prasyarat_cycle_guard',
+  '028_dosen_write_rls',
 ];
 
 Future<void> main(List<String> argv) async {

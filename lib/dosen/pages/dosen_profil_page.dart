@@ -6,20 +6,73 @@ import '../../admin/widgets/bezel_card.dart';
 import '../../admin/widgets/section_header.dart';
 import '../../admin/widgets/status_badge.dart';
 import '../../app/widgets/status_banner.dart';
+import '../../shared/api_client.dart';
+import '../models/dosen_api.dart';
 import '../models/dosen_data.dart';
 
-/// Profil & beban mengajar (`fitur_dosen/07`) — read-only dari seed Admin.
-class DosenProfilPage extends StatelessWidget {
+/// Profil & beban mengajar (`fitur_dosen/07`) — data API dengan fallback seed.
+class DosenProfilPage extends StatefulWidget {
   final String nidn;
+  final ApiClient? apiClient;
 
-  const DosenProfilPage({super.key, required this.nidn});
+  const DosenProfilPage({super.key, required this.nidn, this.apiClient});
+
+  @override
+  State<DosenProfilPage> createState() => _DosenProfilPageState();
+}
+
+class _DosenProfilPageState extends State<DosenProfilPage> {
+  ApiDashboard? _api;
+  ApiWaliAsuhanList? _apiAsuhan;
+  bool _fromApi = false;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadApi();
+  }
+
+  Future<void> _loadApi() async {
+    final client = widget.apiClient;
+    if (client == null) return;
+    setState(() => _loading = true);
+    final api = DosenApi(client);
+    try {
+      final dash = await api.dashboard();
+      ApiWaliAsuhanList? asuhan;
+      try {
+        asuhan = await api.waliAsuhan();
+      } catch (_) {
+        asuhan = null;
+      }
+      if (!mounted) return;
+      setState(() {
+        _api = dash;
+        _apiAsuhan = asuhan;
+        _fromApi = true;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _fromApi = false;
+        _loading = false;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final d = dashboardDosen(nidn);
-    final profile = d.profile;
+    final seed = dashboardDosen(widget.nidn);
+    final api = _fromApi ? _api : null;
 
-    if (profile == null) {
+    final nama = api?.profile?.nama ?? seed.profile?.nama;
+    final nidn = api?.profile?.nidn ?? seed.profile?.nidn ?? widget.nidn;
+    final prodi = api?.profile?.prodi ?? seed.profile?.prodi;
+    final status = api?.profile?.status ?? seed.profile?.status;
+
+    if (nama == null && status == null) {
       return const AdminPageBody(
         eyebrow: 'Akun',
         title: 'Profil Dosen',
@@ -36,18 +89,41 @@ class DosenProfilPage extends StatelessWidget {
       );
     }
 
-    final bkd = bkdWarningFor(d.totalSks);
+    final totalSks =
+        api?.totalSks ?? seed.kelas.fold<int>(0, (sum, k) => sum + k.sks);
+    final kelas = api != null
+        ? [
+            for (final k in api.kelas)
+              (kode: k.kode, nama: k.namaMk, peran: k.pengampuUtama ? 'Pengampu utama' : 'Co-dosen', sks: k.sks),
+          ]
+        : [
+            for (final k in seed.kelas)
+              (kode: k.kode, nama: k.namaMk, peran: k.peran, sks: k.sks),
+          ];
+    final asuhanCount =
+        api != null ? (_apiAsuhan?.items.length ?? 0) : seed.asuhan.length;
+    final overload = asuhanCount > AdminThresholds.asuhanOverload;
+    final periode = api?.periodeNama ?? seed.periode?.nama ?? 'Periode aktif';
+    final bkd = bkdWarningFor(totalSks);
     final cs = Theme.of(context).colorScheme;
+    final statusLabel = status ?? 'AKTIF';
+    final bebanAcuan =
+        seed.profile?.bebanSks ?? totalSks;
 
     return AdminPageBody(
       eyebrow: 'Akun',
       title: 'Profil & Beban Mengajar',
       subtitle: 'Data akademik hanya dapat diubah oleh admin civitas.',
       action: StatusBadge(
-        label: profile.status,
-        tone: profile.aktif ? BadgeTone.success : BadgeTone.danger,
+        label: statusLabel,
+        tone: statusLabel == 'AKTIF' ? BadgeTone.success : BadgeTone.danger,
       ),
       children: [
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: LinearProgressIndicator(),
+          ),
         SizedBox(
           width: double.infinity,
           child: BezelCard(
@@ -58,9 +134,9 @@ class DosenProfilPage extends StatelessWidget {
                   radius: 32,
                   backgroundColor: cs.primary.withValues(alpha: 0.12),
                   child: Text(
-                    profile.nama.isEmpty
+                    (nama ?? 'D').isEmpty
                         ? 'D'
-                        : profile.nama.substring(0, 1).toUpperCase(),
+                        : (nama ?? 'D').substring(0, 1).toUpperCase(),
                     style: Theme.of(context).textTheme.headlineMedium
                         ?.copyWith(color: cs.primary),
                   ),
@@ -71,11 +147,11 @@ class DosenProfilPage extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        profile.nama,
+                        nama ?? '-',
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),
                       Text(
-                        '${profile.nidn} · ${profile.prodi}',
+                        '$nidn · ${prodi ?? '—'}',
                         style: Theme.of(context).textTheme.bodyMedium
                             ?.copyWith(color: cs.onSurfaceVariant),
                       ),
@@ -97,13 +173,13 @@ class DosenProfilPage extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 8),
-                _InfoLine(label: 'NIDN', value: profile.nidn),
-                _InfoLine(label: 'Nama lengkap', value: profile.nama),
-                _InfoLine(label: 'Program studi', value: profile.prodi),
-                _InfoLine(label: 'Status dosen', value: profile.status),
+                _InfoLine(label: 'NIDN', value: nidn),
+                _InfoLine(label: 'Nama lengkap', value: nama ?? '-'),
+                _InfoLine(label: 'Program studi', value: prodi ?? '—'),
+                _InfoLine(label: 'Status dosen', value: statusLabel),
                 _InfoLine(
                   label: 'Beban acuan admin',
-                  value: '${profile.bebanSks} SKS',
+                  value: '$bebanAcuan SKS',
                 ),
               ],
             ),
@@ -112,7 +188,7 @@ class DosenProfilPage extends StatelessWidget {
         SectionHeader(
           eyebrow: 'Beban',
           title: 'Beban periode aktif',
-          subtitle: d.periode?.nama ?? 'Periode aktif',
+          subtitle: periode,
         ),
         SizedBox(
           width: double.infinity,
@@ -125,14 +201,12 @@ class DosenProfilPage extends StatelessWidget {
                   runSpacing: 8,
                   children: [
                     StatusBadge(
-                      label: '${d.totalSks} SKS mengajar',
+                      label: '$totalSks SKS mengajar',
                       tone: BadgeTone.neutral,
                     ),
                     StatusBadge(
-                      label: '${d.asuhan.length} asuhan',
-                      tone: d.asuhanOverload
-                          ? BadgeTone.danger
-                          : BadgeTone.success,
+                      label: '$asuhanCount asuhan',
+                      tone: overload ? BadgeTone.danger : BadgeTone.success,
                     ),
                     StatusBadge(
                       label:
@@ -147,24 +221,24 @@ class DosenProfilPage extends StatelessWidget {
                     tone: StatusBannerTone.info,
                     icon: Icons.balance_outlined,
                     message:
-                        '$bkd Total ${d.totalSks} SKS — informasi, '
+                        '$bkd Total $totalSks SKS — informasi, '
                         'bukan pemblokir.',
                   ),
                 ],
-                if (d.asuhanOverload) ...[
+                if (overload) ...[
                   const SizedBox(height: 8),
                   StatusBanner(
                     tone: StatusBannerTone.danger,
                     icon: Icons.groups_2_outlined,
                     message:
-                        'Jumlah asuhan ${d.asuhan.length} melebihi '
+                        'Jumlah asuhan $asuhanCount melebihi '
                         '${AdminThresholds.asuhanOverload} mahasiswa.',
                   ),
                 ],
                 const SizedBox(height: 12),
                 Text(
-                  'Riwayat SKS per periode belum tersedia pada seed F1; '
-                  'akan dimuat dari backend pada F2.',
+                  'Riwayat SKS per periode mengikuti data akademik admin; '
+                  'halaman ini hanya menampilkan ringkasan periode aktif.',
                   style: Theme.of(context).textTheme.bodySmall
                       ?.copyWith(color: cs.onSurfaceVariant),
                 ),
@@ -175,9 +249,9 @@ class DosenProfilPage extends StatelessWidget {
         SectionHeader(
           eyebrow: 'Kelas',
           title: 'Kelas yang diampu',
-          subtitle: '${d.kelas.length} kelas · ${d.totalSks} SKS.',
+          subtitle: '${kelas.length} kelas · $totalSks SKS.',
         ),
-        if (d.kelas.isEmpty)
+        if (kelas.isEmpty)
           const AdminEmpty(
             icon: Icons.class_outlined,
             title: 'Belum ada kelas',
@@ -189,9 +263,9 @@ class DosenProfilPage extends StatelessWidget {
             child: BezelCard(
               child: Column(
                 children: [
-                  for (final k in d.kelas)
+                  for (final k in kelas)
                     AdminListRow(
-                      title: Text('${k.kode} · ${k.namaMk}'),
+                      title: Text('${k.kode} · ${k.nama}'),
                       subtitle: Text('${k.peran} · ${k.sks} SKS'),
                       trailing: StatusBadge(
                         label: '${k.sks} SKS',
@@ -202,12 +276,6 @@ class DosenProfilPage extends StatelessWidget {
               ),
             ),
           ),
-        Text(
-          'Perubahan kontak/avatar akan memakai jalur pengguna yang sudah ada '
-          'setelah backend dosen aktif (F2).',
-          style: Theme.of(context).textTheme.labelSmall
-              ?.copyWith(color: cs.onSurfaceVariant),
-        ),
       ],
     );
   }
