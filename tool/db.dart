@@ -147,7 +147,9 @@ Future<void> _mark(String url, String version) async {
 }
 
 Future<void> _psql(String url, List<String> args) async {
-  final result = await Process.run('psql', [url, ...args]);
+  // psql di Windows berhenti mem-parsing opsi setelah positional pertama,
+  // jadi URL harus lewat -d agar `-c`/`-f` sesudahnya tetap dikenali.
+  final result = await Process.run('psql', ['-d', url, ...args]);
   if (result.exitCode != 0) {
     throw Exception('psql failed (${result.exitCode}):\n${result.stderr}');
   }
